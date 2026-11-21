@@ -68,8 +68,7 @@ export function isQueued(jobStatus) {
 }
 
 function downloadAgainButton(issue, busy) {
-  if (issue.kind !== 'not_downloaded') return nothing;
-  if (isQueued(issue.job_status)) return html`<span class="font-xs text-dim issue-queued">In the download queue</span>`;
+  if (issue.kind !== 'not_downloaded' || isQueued(issue.job_status)) return nothing;
   return html`<button type="button" class="btn-pill btn-action-primary issue-download-again" ?disabled=${busy || downloading}
     title="Queues every file of this model that was never downloaded"
     @click=${() => downloadAgain([issue.model_id], issue.model_name)}>Download Again</button>`;
@@ -84,9 +83,12 @@ function actionButtons(issue) {
         ? html`<button type="button" class="btn-pill" ?disabled=${busy} @click=${() => keepIssue(issue)}>Keep as is</button>`
         : nothing}
       ${downloadAgainButton(issue, busy)}
-      <button type="button" class="btn-pill btn-action-queue" ?disabled=${busy}
-        @click=${(event) => event.currentTarget.nextElementSibling.click()}>Upload file</button>
-      <input type="file" class="issue-file-input" hidden accept=${ext || nothing} @change=${(event) => pickFile(issue, event.target)}>
+      ${isQueued(issue.job_status)
+        // The server refuses an upload while its model is in the queue, so it isn't offered.
+        ? html`<span class="font-xs text-dim issue-queued">In the download queue</span>`
+        : html`<button type="button" class="btn-pill btn-action-queue" ?disabled=${busy}
+            @click=${(event) => event.currentTarget.nextElementSibling.click()}>Upload file</button>
+          <input type="file" class="issue-file-input" hidden accept=${ext || nothing} @change=${(event) => pickFile(issue, event.target)}>`}
     </div>
   `;
 }

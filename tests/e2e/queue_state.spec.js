@@ -57,11 +57,11 @@ test('a hold leads to Settings for fresh cookies', async ({ page }) => {
 
 test('a wait after a 429 says when downloads carry on, and Resume Now ends it', async ({ page }) => {
   const until = new Date(Date.now() + 15 * 60000 - 5000);
-  page.status = { ...RUNNING, wait_until: until.toISOString(), wait_reason: 'MMF refused file 9 with HTTP 429.' };
+  page.status = { ...RUNNING, wait_until: until.toISOString(), wait_reason: 'MMF refused a download with HTTP 429.' };
   await page.goto('/#browse');
   const message = page.locator('#banner-wait-msg');
   await expect(page.locator('#banner-wait')).toBeVisible();
-  await expect(message).toContainText('MMF refused file 9 with HTTP 429. Downloads carry on by themselves at');
+  await expect(message).toContainText('MMF refused a download with HTTP 429. Downloads carry on by themselves at');
   await expect(message).toContainText('in 15 minutes.');
   await expect(page).toHaveTitle('Waiting: DESYNC 3D Vault');
   await page.getByRole('button', { name: 'Resume Now' }).click();
@@ -85,7 +85,7 @@ test('while downloads run, no banner shows', async ({ page }) => {
 });
 
 test('the Downloads screen names the stop in its state line', async ({ page }) => {
-  page.status = { ...RUNNING, wait_until: new Date(Date.now() + 60000).toISOString(), wait_reason: 'MMF refused file 9 with HTTP 429.' };
+  page.status = { ...RUNNING, wait_until: new Date(Date.now() + 60000).toISOString(), wait_reason: 'MMF refused a download with HTTP 429.' };
   await page.goto('/#downloads');
   await page.evaluate(async () => (await import('/static/js/actions.js')).actions.switchDownloadSubView('active'));
   await expect(page.locator('#active-queue-state')).toHaveText('WAITING');

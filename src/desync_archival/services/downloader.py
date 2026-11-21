@@ -679,7 +679,7 @@ class DownloadManager:
                 self.trip_circuit_breaker("MyMiniFactory OAuth token expired (HTTP 401). Please re-authenticate in settings.")
                 raise RuntimeError("OAuth token expired (HTTP 401)")
             if resp.status_code == 429:
-                raise refusals.limited(f"the link check for Model #{model_id}", resp.headers.get("Retry-After"))
+                raise refusals.limited("a link check", resp.headers.get("Retry-After"))
             if resp.status_code != 200:
                 return False
             obj_data = resp.json()
@@ -919,7 +919,7 @@ class DownloadManager:
         received = 0
         with client.stream("GET", dl_url, headers=request_headers) as resp:
             if resp.status_code == 429:
-                raise refusals.limited(f"file {file_id}", resp.headers.get("Retry-After"))
+                raise refusals.limited("a download", resp.headers.get("Retry-After"))
             if resp.status_code in (404, 410):
                 raise DeadDownloadLink(f"HTTP {resp.status_code} downloading file {file_id}", http_status=resp.status_code)
             if resp.status_code in (401, 403):

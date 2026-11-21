@@ -231,6 +231,7 @@ test('Download Again for everything asks once, then queues and says what it did'
   expect(page.calls.find(c => c.body).body).toEqual({});
   await expect(card(page, MISSING).locator('.issue-queued')).toHaveText('In the download queue');
   await expect(card(page, MISSING).getByRole('button', { name: 'Download Again' })).toHaveCount(0);
+  await expect(card(page, MISSING).getByRole('button', { name: 'Upload file' })).toHaveCount(0);
   await expect(bar).toHaveCount(0);
 });
 

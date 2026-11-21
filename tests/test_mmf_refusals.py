@@ -185,8 +185,7 @@ class LimitTests(RefusalCase):
     def test_the_status_shows_the_wait_and_why(self):
         self.run_job(Server({FILE_URL: [limited(120)]}))
         status = self.dm.get_status()
-        self.assertIn("HTTP 429", status["wait_reason"])
-        self.assertIn("asked for 2 minutes", status["wait_reason"])
+        self.assertEqual(status["wait_reason"], "MMF refused a download with HTTP 429 and asked for 2 minutes.")
         self.assertTrue(status["wait_until"].endswith("+00:00"))
 
     def test_the_status_has_no_wait_once_it_ends(self):
