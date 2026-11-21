@@ -1206,7 +1206,7 @@
               <strong>Queue it.</strong> In <code>Manage / Retrieve / Reconcile Assets &rarr; Download MMF &rarr; Pending &amp; Queue Explorer</code>, tick the collection and choose <code>Queue Selected</code>. <code>Active Transfers</code> shows each file as it arrives.
             </li>
             <li>
-              <strong>It downloads to this Mac first.</strong> Each file goes to the local staging folder and is checked against the size MMF lists. A file that fails gets one more try. If it still fails, the rest of the collection carries on, and that file waits in <code>Download Issues</code>.
+              <strong>It downloads to this Mac first.</strong> Each file goes to the local staging folder and is checked against the size MMF lists. A file that fails gets one more try. If it still fails, the rest of the collection carries on, and that file waits in <code>Download Issues</code>. If MMF refuses downloads altogether, the queue waits or holds instead, and a banner on every screen says why.
             </li>
             <li>
               <strong>Archives are read where they're staged.</strong> For each <code>.zip</code>, <code>.rar</code> or <code>.7z</code>, the app lists the files inside, saves the images as previews, and proposes models from the file names, each with the best matching picture. Nothing is unpacked into your vault.
@@ -1240,7 +1240,10 @@
               <strong>Kept, size differs:</strong> both tries brought the same bytes, but not the size MMF lists. MMF's listing is usually what's wrong. Check the file, then choose <code>Keep as is</code>, or download it yourself and choose <code>Upload file</code>.
             </li>
             <li>
-              <strong>Not downloaded:</strong> the file failed twice. Download it from MMF with the link on its card, then choose <code>Upload file</code>. The name and file type must match, and a browser's <code>(1)</code> copy is fine.
+              <strong>Not downloaded:</strong> the file failed twice. Choose <code>Download Again</code> to queue it, or download it from MMF with the link on its card and choose <code>Upload file</code>. The name and file type must match, and a browser's <code>(1)</code> copy is fine.
+            </li>
+            <li>
+              <strong>Download Again for everything</strong>, at the top, queues every file never downloaded after one confirm with the count and size. A model card does the same for its files. Only a model's missing files are fetched, never the ones already stored. A queued file says <code>In the download queue</code>, and its issue clears when the file arrives.
             </li>
             <li>
               <strong>Several files of one model?</strong> Its summary card offers <code>Keep All</code> for the files already on the NAS, after one confirm that lists them. When every size MMF lists is another file's real size, it says MMF's size list is out of order and the files are right. A file still moving to the NAS gets <code>Keep as is</code> once it's stored.
@@ -1250,6 +1253,15 @@
             </li>
             <li>
               <strong>Some failures still stop the whole job,</strong> because every file after would fail the same way: an expired sign-in, a Cloudflare check, a dropped connection or a full disk. Fix the cause, then use <code>Retry</code> in History.
+            </li>
+            <li>
+              <strong>When MMF refuses downloads,</strong> nothing is filed here. After an HTTP 429 the queue waits as long as MMF asks, or 15 minutes, then carries on by itself once. A second refusal, or a wait over an hour, holds downloads until you choose <code>Resume Downloads</code>. Three web pages in a row in place of files hold them too, and usually mean your session cookies expired: paste fresh ones in <code>Settings</code>, then resume. A banner on every screen, the browser tab's title and the <code>Manage / Retrieve / Reconcile Assets</code> tab show a hold, a wait or a pause.
+            </li>
+            <li>
+              <strong>Clearing jobs from the queue</strong> says first how many of them still have files here. Those stay listed, ready for <code>Download Again</code>.
+            </li>
+            <li>
+              <strong>A ZIP Python can't check,</strong> such as one compressed with Deflate64, is kept with a note in the job's attempts instead of failing as damaged.
             </li>
           </ul>
         </div>

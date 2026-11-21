@@ -112,9 +112,20 @@ scripts/production.sh python -m desync_archival.dbtool repair-models --apply --c
 4. **Browse.** The new models are in **View Library > Models** at once, as proposals.
 5. **Review, if you want.** **External Vault > Archive Review** lists collections nobody has checked. A rebuild never regroups a collection holding a reviewed model.
 
-**When a file won't download cleanly,** the rest of the collection still finishes. A file that brings the same wrong size twice is kept, because MMF's listing is usually what's wrong, and a file that fails twice another way is left out. Both wait in **Vault Reconcile > Download Issues**, with links to the model and file on MMF: keep a kept file, or download it yourself and upload it there. The upload replaces the stored copy, which goes to Pending Deletion. **History & Audit Log** shows such a job as Completed with issues, and clicking any error shows it in full. An expired sign-in, a Cloudflare check, a dropped connection or a full disk still stops the job, and **Retry** in History restarts it.
+**When a file won't download cleanly,** the rest of the collection still finishes. A file that brings the same wrong size twice is kept, because MMF's listing is usually what's wrong, and a file that fails twice another way is left out. Both wait in **Vault Reconcile > Download Issues**, with links to the model and file on MMF: keep a kept file, choose **Download Again** for a file that never arrived, or download it yourself and upload it there. The upload replaces the stored copy, which goes to Pending Deletion. **History & Audit Log** shows such a job as Completed with issues, and clicking any error shows it in full. An expired sign-in, a Cloudflare check, a dropped connection or a full disk still stops the job, and **Retry** in History restarts it.
 
 A model with several flagged files gets a summary card with **Keep All** for the ones already on the NAS, after one confirm that lists each file and its real size. When every size MMF lists for that model is another file's real size, the card says the list is out of order and the files are right. A kept file still moving to the NAS says **Keep as is** appears once it's stored.
+
+**Download Again,** in Download Issues, queues files that were never downloaded: on one file, on a model's card, or for everything listed, after one confirm with the count and size. It fetches only a model's missing files, never the ones already stored. A queued file says **In the download queue**, and each issue clears when its file arrives. Queuing a model anywhere else still downloads all of its files. Before **Clear** or **Purge** removes jobs from the queue, its confirm says how many of them still have files in Download Issues. Those stay listed, ready for Download Again.
+
+**When MMF refuses downloads,** the queue stops instead of filing every file as an issue:
+
+- **HTTP 429**, MMF asking for a pause: the queue waits as long as MMF asks, or 15 minutes if it doesn't say, then carries on by itself. If MMF refuses again before a file arrives, or asks for more than an hour, downloads are held until you resume them.
+- **A web page in place of the file, three times in a row:** this usually means your session cookies expired. Downloads are held, and the banner asks you to paste fresh cookies in **Settings**.
+
+Either way no issue is filed, and the job goes back to the queue in its place. A banner on every screen says why and offers **Resume Downloads**, or **Resume Now** during a wait, which also says when downloads carry on. The browser tab's title and the **Manage / Retrieve / Reconcile Assets** tab show it too, and so does a pause you chose. Metadata ingest waits out a 429 across all of its requests.
+
+A ZIP whose compression Python can't read, such as Deflate64, is kept with a note in the job's attempts, instead of failing as damaged.
 
 ### Grouping with an LLM
 
