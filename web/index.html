@@ -27,13 +27,32 @@
       <button class="btn-pill btn-action-primary" data-click="switchTab" data-args='["settings"]'>Reconnect</button>
     </div>
   </div>
-  <div class="system-banner banner-danger" id="banner-circuit">
+  <div class="system-banner banner-danger" id="banner-circuit" hidden>
     <div>
-      <strong>Download Queue Paused:</strong>
-      <span id="banner-circuit-msg">Cloudflare session expired (HTTP 401/403). Update cookies.json and resume queue.</span>
+      <strong>Downloads are held:</strong>
+      <span id="banner-circuit-msg">MMF refused a download.</span>
     </div>
     <div class="banner-actions">
-      <button class="btn-pill btn-action-primary" data-click="controlDownload" data-args='["reset_circuit_breaker"]'>Resume Queue</button>
+      <button class="btn-pill" data-click="switchTab" data-args='["settings"]'>Open Settings</button>
+      <button class="btn-pill btn-action-primary" data-click="controlDownload" data-args='["reset_circuit_breaker"]'>Resume Downloads</button>
+    </div>
+  </div>
+  <div class="system-banner banner-warning" id="banner-wait" hidden>
+    <div>
+      <strong>Downloads are waiting:</strong>
+      <span id="banner-wait-msg"></span>
+    </div>
+    <div class="banner-actions">
+      <button class="btn-pill btn-action-primary" data-click="controlDownload" data-args='["resume"]'>Resume Now</button>
+    </div>
+  </div>
+  <div class="system-banner banner-warning" id="banner-paused" hidden>
+    <div>
+      <strong>Downloads are paused:</strong>
+      <span id="banner-paused-msg"></span>
+    </div>
+    <div class="banner-actions">
+      <button class="btn-pill btn-action-primary" data-click="controlDownload" data-args='["resume"]'>Resume Downloads</button>
     </div>
   </div>
 

@@ -39,6 +39,14 @@ test.beforeEach(async ({ page }) => {
     const resolved = new URL(route.request().url()).searchParams.get('state') === 'resolved';
     return route.fulfill({ json: { items: resolved ? [SETTLED] : page.open, open: page.open.length, models: resolved ? [] : (page.models || []) } });
   });
+  await page.route('**/api/download-issues/download-again', (route) => {
+    const body = route.request().postDataJSON();
+    page.calls.push({ method: route.request().method(), url: route.request().url(), body });
+    page.open = page.open.map((issue) => (issue.kind === 'not_downloaded' && (!body.model_ids || body.model_ids.includes(issue.model_id))
+      ? { ...issue, job_status: 'pending' } : issue));
+    page.models = (page.models || []).map((model) => ({ ...model, job_status: 'pending' }));
+    return route.fulfill({ json: { success: true, queued: 1, already_queued: 0, files: 1, listed_bytes: 197131215 } });
+  });
   await page.route('**/api/download-issues/models/*/keep', (route) => {
     page.calls.push({ method: route.request().method(), url: route.request().url() });
     page.models = [];
@@ -207,4 +215,56 @@ test('a model with a scrambled size list says so once and keeps all its stored f
   expect(page.calls.find(c => c.dialog).dialog).toContain('ogre-butcher-pot.chitubox: 16.4 MB');
   expect(page.calls.some(c => c.url?.endsWith('/api/download-issues/models/136138/keep'))).toBe(true);
   await expect(page.locator('#issue-models')).toHaveCount(0);
+});
+
+test('Download Again for everything asks once, then queues and says what it did', async ({ page }) => {
+  const bar = page.locator('#issue-download-all');
+  await expect(bar).toContainText('1 file across 1 model was never downloaded, about 188 MB as MMF lists it.');
+  page.once('dialog', (dialog) => { page.calls.push({ dialog: dialog.message() }); dialog.accept(); });
+  await page.locator('#btn-download-again-all').click();
+  await expect(page.locator('.issues-banner')).toHaveText(
+    'Queued 1 model to download 1 missing file again. Each issue clears when its file downloads.',
+  );
+  expect(page.calls.find(c => c.dialog).dialog).toBe(
+    "Queue 1 model to download 1 missing file again, about 188 MB? Files already stored aren't downloaded again.",
+  );
+  expect(page.calls.find(c => c.body).body).toEqual({});
+  await expect(card(page, MISSING).locator('.issue-queued')).toHaveText('In the download queue');
+  await expect(card(page, MISSING).getByRole('button', { name: 'Download Again' })).toHaveCount(0);
+  await expect(bar).toHaveCount(0);
+});
+
+test('a no to Download Again for everything sends nothing', async ({ page }) => {
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.locator('#btn-download-again-all').click();
+  await expect(page.locator('#issue-download-all')).toBeVisible();
+  expect(page.calls).toEqual([]);
+});
+
+test('Download Again on one file queues its model at once', async ({ page }) => {
+  await expect(card(page, KEPT).getByRole('button', { name: 'Download Again' })).toHaveCount(0);
+  await card(page, MISSING).getByRole('button', { name: 'Download Again' }).click();
+  await expect(page.locator('.issues-banner')).toHaveText(
+    'Queued Chickenbear to download 1 missing file again. Each issue clears when its file downloads.',
+  );
+  expect(page.calls).toEqual([{ method: 'POST', url: expect.stringContaining('/api/download-issues/download-again'), body: { model_ids: [133303] } }]);
+});
+
+test('a model with several files never downloaded offers Download Again on its card', async ({ page }) => {
+  page.open = [MISSING, { ...MISSING, id: 14, file_id: 527247, filename: 'chickenbear-arm-right.chitubox' }];
+  page.models = [{
+    model_id: 133303, model_name: 'Chickenbear', creator_name: 'Duncan Shadow', open: 2, size_differs: 0,
+    keepable: 0, waiting: 0, scrambled: false, not_downloaded: 2, job_status: null,
+  }];
+  await page.evaluate(async () => (await import('/static/js/actions.js')).actions.showDownloadIssues('open'));
+  const model = page.locator('.issue-model[data-model-id="133303"]');
+  await model.getByRole('button', { name: 'Download Again 2' }).click();
+  await expect(model.locator('.issue-queued')).toHaveText('In the download queue');
+  expect(page.calls[0].body).toEqual({ model_ids: [133303] });
+});
+
+test('settled issues offer no Download Again', async ({ page }) => {
+  await page.evaluate(async () => (await import('/static/js/actions.js')).actions.showDownloadIssues('resolved'));
+  await expect(page.locator('#issue-download-all')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download Again' })).toHaveCount(0);
 });

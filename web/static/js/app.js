@@ -2,6 +2,7 @@ import './views/tags.js';
 import { loadDocuments } from './views/documents.js';
 import { loadBrowse } from './views/browse.js';
 import { showIssueCount } from './views/download_issues.js';
+import { showQueueState } from './views/queue_state.js';
 import { actions, bindActions, registerActions } from './actions.js';
 import {
   fetchMetrics,
@@ -332,10 +333,7 @@ export async function checkHealth() {
       if (reconnectBanner) {
         reconnectBanner.style.display = dlRes.reconnect_required ? 'flex' : 'none';
       }
-      const circuitBanner = document.getElementById('banner-circuit');
-      if (circuitBanner) {
-        circuitBanner.style.display = dlRes.circuit_breaker_tripped ? 'flex' : 'none';
-      }
+      showQueueState(dlRes);
     }
 
     // Refresh Active Stash Top-Nav Widget

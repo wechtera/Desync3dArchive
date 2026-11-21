@@ -1,9 +1,16 @@
 /**
  * Download Issues: files a download kept with a size MMF lists wrong, or couldn't get at all.
- * Each is settled by Keep, by uploading a file downloaded by hand, or by a clean download later.
+ * Each is settled by Keep, by uploading a file downloaded by hand, or by a clean download later,
+ * which Download Again queues.
  */
 import { actions, registerActions } from '../actions.js';
-import { fetchDownloadIssues, keepAllDownloadIssues, keepDownloadIssue, uploadDownloadIssueFile } from '../api.js';
+import {
+  downloadIssuesAgain,
+  fetchDownloadIssues,
+  keepAllDownloadIssues,
+  keepDownloadIssue,
+  uploadDownloadIssueFile,
+} from '../api.js';
 import { html, nothing, render } from '../template.js';
 import { formatBytes, formatLocalDateTime as formatDate } from '../utils.js';
 
@@ -14,6 +21,8 @@ const KINDS = {
 const RESOLUTIONS = { kept: 'Kept as is', uploaded: 'Replaced by an upload', downloaded: 'Downloaded cleanly later' };
 // A browser saves a second download of one name as "name (1).ext". The server allows the same.
 const BROWSER_COPY = / \(\d+\)$/;
+// Already in the download queue, so Download Again would change nothing.
+const QUEUED = new Set(['pending', 'downloading', 'staging_complete', 'offloading']);
 
 let shown = 'open';
 let banner = null;
@@ -54,6 +63,18 @@ function sizes(issue) {
   return issue.listed_bytes ? html`MMF lists ${bytes(issue.listed_bytes)}.` : nothing;
 }
 
+export function isQueued(jobStatus) {
+  return QUEUED.has(jobStatus);
+}
+
+function downloadAgainButton(issue, busy) {
+  if (issue.kind !== 'not_downloaded') return nothing;
+  if (isQueued(issue.job_status)) return html`<span class="font-xs text-dim issue-queued">In the download queue</span>`;
+  return html`<button type="button" class="btn-pill btn-action-primary issue-download-again" ?disabled=${busy || downloading}
+    title="Queues every file of this model that was never downloaded"
+    @click=${() => downloadAgain([issue.model_id], issue.model_name)}>Download Again</button>`;
+}
+
 function actionButtons(issue) {
   const busy = working.has(issue.id);
   const [, ext] = splitName(issue.filename);
@@ -62,6 +83,7 @@ function actionButtons(issue) {
       ${issue.kind === 'size_differs' && issue.stored
         ? html`<button type="button" class="btn-pill" ?disabled=${busy} @click=${() => keepIssue(issue)}>Keep as is</button>`
         : nothing}
+      ${downloadAgainButton(issue, busy)}
       <button type="button" class="btn-pill btn-action-queue" ?disabled=${busy}
         @click=${(event) => event.currentTarget.nextElementSibling.click()}>Upload file</button>
       <input type="file" class="issue-file-input" hidden accept=${ext || nothing} @change=${(event) => pickFile(issue, event.target)}>
@@ -107,6 +129,57 @@ function issueCard(issue) {
 let items = [];
 let models = [];
 const workingModels = new Set();
+let downloading = false;
+
+/** What Download Again for everything would queue: models never downloaded that aren't queued yet. */
+export function downloadAgainScope(list) {
+  const waiting = list.filter(issue => issue.kind === 'not_downloaded' && !issue.resolved_at && !isQueued(issue.job_status));
+  return {
+    models: new Set(waiting.map(issue => issue.model_id)).size,
+    files: waiting.length,
+    bytes: waiting.reduce((sum, issue) => sum + (issue.listed_bytes || 0), 0),
+  };
+}
+
+function plural(count, word) {
+  return `${count} ${word}${count === 1 ? '' : 's'}`;
+}
+
+function downloadAgainBar() {
+  const scope = downloadAgainScope(items);
+  if (!scope.files) return nothing;
+  return html`
+    <div class="card issue-download-all" id="issue-download-all">
+      <p class="font-sm">${plural(scope.files, 'file')} across ${plural(scope.models, 'model')}
+        ${scope.files === 1 ? 'was' : 'were'} never downloaded, about ${formatBytes(scope.bytes)} as MMF lists
+        ${scope.files === 1 ? 'it' : 'them'}.</p>
+      <button type="button" class="btn-pill btn-action-primary" id="btn-download-again-all" ?disabled=${downloading}
+        @click=${() => downloadAgain(null, null, scope)}>Download Again: ${plural(scope.models, 'model')}</button>
+    </div>
+  `;
+}
+
+async function downloadAgain(modelIds, modelName, scope = null) {
+  if (scope && !confirm(
+    `Queue ${plural(scope.models, 'model')} to download ${plural(scope.files, 'missing file')} again, `
+    + `about ${formatBytes(scope.bytes)}? Files already stored aren't downloaded again.`,
+  )) return;
+  downloading = true;
+  paint();
+  try {
+    const result = await downloadIssuesAgain(modelIds);
+    const what = modelName ? modelName : plural(result.queued, 'model');
+    const already = result.already_queued ? ` ${plural(result.already_queued, 'model')} already in the queue.` : '';
+    banner = result.queued
+      ? `Queued ${what} to download ${plural(result.files, 'missing file')} again.${already} Each issue clears when its file downloads.`
+      : `Nothing new to queue.${already}`;
+  } catch (err) {
+    banner = `Couldn't queue them: ${err.message}`;
+  } finally {
+    downloading = false;
+  }
+  await loadDownloadIssues();
+}
 
 // A model with several open issues, with Keep All for the files already on the NAS.
 function modelSummary(model) {
@@ -124,6 +197,11 @@ function modelSummary(model) {
       <div class="issue-actions">
         ${model.keepable ? html`<button type="button" class="btn-pill issue-keep-all" ?disabled=${busy}
           @click=${() => keepAll(model)}>Keep All ${model.keepable}</button>` : nothing}
+        ${model.not_downloaded && isQueued(model.job_status)
+          ? html`<span class="font-xs text-dim issue-queued">In the download queue</span>` : nothing}
+        ${model.not_downloaded && !isQueued(model.job_status) ? html`<button type="button"
+          class="btn-pill btn-action-primary issue-model-download-again" ?disabled=${busy || downloading}
+          @click=${() => downloadAgain([model.model_id], model.model_name)}>Download Again ${model.not_downloaded}</button>` : nothing}
         ${model.waiting ? html`<span class="font-xs text-dim">${model.waiting} still moving to the NAS</span>` : nothing}
       </div>
     </article>
@@ -157,6 +235,7 @@ function paint() {
     : 'Nothing settled yet.';
   render(html`
     ${banner ? html`<p class="issues-banner font-sm" role="status">${banner}</p>` : nothing}
+    ${shown === 'open' ? downloadAgainBar() : nothing}
     ${shown === 'open' && models.length ? html`<div class="issue-models" id="issue-models">${models.map(modelSummary)}</div>` : nothing}
     ${items.length ? items.map(issueCard) : html`<div class="table-msg">${empty}</div>`}
   `, list);

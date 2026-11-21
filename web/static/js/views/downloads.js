@@ -2,6 +2,7 @@ import { actions, registerActions } from '../actions.js';
 import { loadDownloadIssues } from './download_issues.js';
 import { loadGrouping } from './grouping.js';
 import { openJobDetail } from './job_detail.js';
+import { queueStop } from './queue_state.js';
 import { loadArchiveQueue, loadExternalLibraries } from './libraries.js';
 import {
   fetchModels,
@@ -449,9 +450,26 @@ export async function dequeueSingleModel(modelId) {
   }
 }
 
+// Clearing a job leaves its Download Issues with nothing to retry them, as 136 models' were on
+// 2026-11-19. So the confirm comes from a dry run that counts them.
+export function clearQuestion(what, preview) {
+  const count = preview.would_remove || 0;
+  const jobs = `${count} ${what} job${count === 1 ? '' : 's'}`;
+  const listed = preview.with_issues
+    ? `\n\n${count === 1 ? 'Its model has' : `${preview.with_issues} of these models have`} files in Download Issues. `
+      + 'They stay listed there, and Download Again in Download Issues queues them later.'
+    : '';
+  return `Clear ${jobs} from the queue? Downloads in progress and completed files stay.${listed}`;
+}
+
 export async function clearQueueStatus(status = 'pending') {
-  if (!confirm(`Are you sure you want to clear all ${status} jobs from the queue?`)) return;
   try {
+    const preview = await dequeueDownloads({ clear_status: status });
+    if (!preview.would_remove) {
+      alert(`There are no ${status} jobs to clear.`);
+      return;
+    }
+    if (!confirm(clearQuestion(status, preview))) return;
     await dequeueDownloads({ clear_status: status, confirm: true });
     selectedPendingIds.clear();
     updateSelectedCount();
@@ -463,8 +481,13 @@ export async function clearQueueStatus(status = 'pending') {
 
 /** Purges waiting and failed jobs, after asking. Jobs in progress are left to finish. */
 export async function confirmPurgeIncomplete() {
-  if (!confirm('Purge all pending and failed jobs? Downloads in progress and completed files stay.')) return;
   try {
+    const preview = await dequeueDownloads({ purge_incomplete: true });
+    if (!preview.would_remove) {
+      alert('There are no pending or failed jobs to clear.');
+      return;
+    }
+    if (!confirm(clearQuestion('pending and failed', preview))) return;
     await dequeueDownloads({ purge_incomplete: true, confirm: true });
     renderActiveTransfers();
     actions.refreshCurrentView();
@@ -483,8 +506,10 @@ export async function renderActiveTransfers() {
     const stageEl = document.getElementById('active-queue-staged');
 
     if (stateEl) {
-      stateEl.textContent = data.is_paused ? 'PAUSED' : (data.is_running ? 'RUNNING' : 'STOPPED');
-      stateEl.className = data.is_paused ? 'text-warn font-bold' : (data.is_running ? 'text-accent font-bold' : 'text-dim font-bold');
+      const stop = queueStop(data);
+      stateEl.textContent = stop ? stop.label.toUpperCase() : (data.is_running ? 'RUNNING' : 'STOPPED');
+      stateEl.className = stop ? 'text-warn font-bold' : (data.is_running ? 'text-accent font-bold' : 'text-dim font-bold');
+      stateEl.title = stop ? stop.message : '';
     }
     if (pendEl) pendEl.textContent = data.counts?.pending || 0;
     if (stageEl) stageEl.textContent = data.counts?.staging_complete || 0;
@@ -577,6 +602,8 @@ export async function controlDownload(action) {
   try {
     await controlDownloads(action);
     renderActiveTransfers();
+    // The banners belong to the header poll, which could otherwise take ten seconds to notice.
+    actions.checkHealth?.();
   } catch (err) {
     alert(`Control action failed: ${err.message}`);
   }

@@ -488,6 +488,11 @@ body > header {
   align-items: center;
 }
 
+/* .system-banner sets display, which would otherwise beat the hidden attribute. */
+.system-banner[hidden] {
+  display: none;
+}
+
 /* =========================================================================
    SUB-NAVIGATION & CONTROL STRIPS
    ========================================================================= */
@@ -3701,6 +3706,15 @@ button.duplicate-delete:disabled { opacity: 0.45; cursor: not-allowed; filter: g
 .reconcile-dismiss, .reconcile-restore { margin-left: auto; }
 .reconcile-dismissed { margin-top: 16px; }
 .issue-models { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.issue-download-all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 16px;
+}
+.issue-download-all p { margin: 0; }
 .issue-scrambled { margin: 6px 0; }
 .issue-moving { margin: 0; }
 .issue-card {

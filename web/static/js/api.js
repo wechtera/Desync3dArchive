@@ -75,6 +75,15 @@ export async function keepAllDownloadIssues(modelId) {
   return request(`/api/download-issues/models/${modelId}/keep`, { method: 'POST' });
 }
 
+/** Queues models for their files never downloaded. With no ids, every model Download Issues lists. */
+export async function downloadIssuesAgain(modelIds = null) {
+  return request('/api/download-issues/download-again', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(modelIds ? { model_ids: modelIds } : {}),
+  });
+}
+
 /** Sends the file as raw bytes. The server checks the name and type before it takes any of them. */
 export async function uploadDownloadIssueFile(issueId, file, confirmName = false) {
   const params = new URLSearchParams({ name: file.name });
