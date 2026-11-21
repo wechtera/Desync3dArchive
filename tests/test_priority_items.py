@@ -1025,6 +1025,8 @@ class StatusPollP01Tests(TempCase):
         manager.is_paused = False
         manager.access_token = ""
         manager.token_expires_at = 0
+        manager._wait_until = 0.0
+        manager._wait_reason = ""
         return manager.get_status
 
     def test_a_long_queue_comes_back_one_page_with_the_real_total(self):

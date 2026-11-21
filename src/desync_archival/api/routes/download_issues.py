@@ -12,10 +12,17 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response
 from starlette.requests import ClientDisconnect
 
-from desync_archival.api.routing import Conn, Params, current_route, name_route
-from desync_archival.services import download_issues, issue_upload
+from desync_archival.api.routing import (
+    Body,
+    Conn,
+    Downloads,
+    Params,
+    current_route,
+    name_route,
+)
+from desync_archival.services import audit, download_issues, issue_upload
 from desync_archival.services.download_issues import IssueRefused
-from desync_archival.services.downloader import StorageUnavailableError
+from desync_archival.services.downloader import StorageUnavailableError, queue_models
 from desync_archival.services.logger import logger
 
 WRITE_BATCH = 4 * 1024 * 1024
@@ -39,6 +46,23 @@ def handle_post_download_issue_keep_all(conn: Conn, model_id: int) -> tuple[dict
         return download_issues.keep_all(conn, model_id), 200
     except IssueRefused as e:
         return {"error": str(e)}, e.code
+
+
+def handle_post_download_issues_download_again(
+    conn: Conn, download_manager: Downloads, body: Body,
+) -> tuple[dict[str, Any], int]:
+    """Queues every model with a file never downloaded, or the ones named, for its missing files only."""
+    try:
+        plan = download_issues.download_again_plan(conn, body.get("model_ids"))
+    except IssueRefused as e:
+        return {"error": str(e)}, e.code
+    queued = queue_models(conn, download_manager, plan["queue"], missing_only=True) if plan["queue"] else 0
+    result = {
+        "success": True, "queued": queued, "already_queued": plan["already_queued"],
+        "files": plan["files"], "listed_bytes": plan["listed_bytes"],
+    }
+    audit.record(conn, "download_issue_download_again", False, {**result, "model_ids": plan["queue"]})
+    return result, 200
 
 
 def _with_connection(request: Request, work: Any, *args: Any, **kwargs: Any) -> Any:

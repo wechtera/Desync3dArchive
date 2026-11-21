@@ -11,7 +11,7 @@
       "reclaimable_bytes": 0,
       "success": true,
       "would_delete_files": 0,
-      "would_prune_rows": 0
+      "would_prune_rows": 86
     },
     "location": null,
     "status": 200

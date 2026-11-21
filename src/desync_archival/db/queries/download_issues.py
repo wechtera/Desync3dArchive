@@ -20,11 +20,13 @@ _ISSUE_COLUMNS = """
     SELECT i.id, i.file_id, i.model_id, i.kind, i.listed_bytes, i.received_bytes, i.detail, i.found_at,
            i.resolved_at, i.resolution, f.filename, f.download_url, c.name AS model_name, c.url AS model_url,
            COALESCE(NULLIF(c.designer_name, ''), NULLIF(c.designer_username, ''), 'Unknown') AS creator_name,
-           d.actual_bytes AS stored_bytes, d.vault_path, d.storage_tier, d.sha256, f.external_key
+           d.actual_bytes AS stored_bytes, d.vault_path, d.storage_tier, d.sha256, f.external_key,
+           j.status AS job_status
     FROM download_issues i
     JOIN model_files f ON f.file_id = i.file_id
     JOIN collections c ON c.id = i.model_id
     LEFT JOIN downloaded_files d ON d.file_id = i.file_id
+    LEFT JOIN download_jobs j ON j.model_id = i.model_id
 """
 SELECT_OPEN = _ISSUE_COLUMNS + " WHERE i.resolved_at IS NULL ORDER BY i.found_at DESC, i.id DESC;"
 SELECT_RESOLVED = _ISSUE_COLUMNS + " WHERE i.resolved_at IS NOT NULL ORDER BY i.resolved_at DESC, i.id DESC LIMIT ?;"
@@ -42,9 +44,19 @@ SELECT_OPEN_MODELS = """
     SELECT i.model_id, c.name AS model_name,
            COALESCE(NULLIF(c.designer_name, ''), NULLIF(c.designer_username, ''), 'Unknown') AS creator_name,
            COUNT(*) AS open, SUM(i.kind = 'size_differs') AS size_differs,
-           SUM(i.kind = 'size_differs' AND d.storage_tier = 'nas' AND COALESCE(d.vault_path, '') != '') AS keepable
+           SUM(i.kind = 'size_differs' AND d.storage_tier = 'nas' AND COALESCE(d.vault_path, '') != '') AS keepable,
+           SUM(i.kind = 'not_downloaded') AS not_downloaded,
+           (SELECT j.status FROM download_jobs j WHERE j.model_id = i.model_id) AS job_status
     FROM download_issues i JOIN collections c ON c.id = i.model_id LEFT JOIN downloaded_files d ON d.file_id = i.file_id
     WHERE i.resolved_at IS NULL GROUP BY i.model_id HAVING COUNT(*) > 1 ORDER BY c.name;
+"""
+# Download Again's choice: each model with a file never downloaded, and its job if it has one.
+SELECT_NOT_DOWNLOADED_MODELS = """
+    SELECT i.model_id, COUNT(*) AS files, COALESCE(SUM(i.listed_bytes), 0) AS listed_bytes,
+           (SELECT j.status FROM download_jobs j WHERE j.model_id = i.model_id) AS job_status
+    FROM download_issues i
+    WHERE i.resolved_at IS NULL AND i.kind = 'not_downloaded'
+    GROUP BY i.model_id ORDER BY MIN(i.found_at), i.model_id;
 """
 # Each file of a model with what MMF listed for it, taken from its latest size issue when it had one,
 # since Keep overwrites model_files.size_bytes with the real size.

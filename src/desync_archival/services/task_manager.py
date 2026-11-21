@@ -38,6 +38,7 @@ from desync_archival.services import (
     identity,
     inactive_log,
     jobs,
+    mmf_refusals,
     secret_store,
 )
 from desync_archival.services.analytics import run_startup_analytics
@@ -47,6 +48,10 @@ from desync_archival.services.logger import job_logged, log_layer, logger, redac
 from desync_archival.services.paths import sanitize_segment
 
 from .reconciler import VaultReconciler
+
+# A metadata 429 without a Retry-After. Each request used to sleep 5 seconds on its own while the
+# other four carried on, so MMF saw no pause at all.
+METADATA_LIMIT_WAIT_SECONDS = 30
 
 KNOWN_TOP_LEVEL_KEYS = {
     "id", "url", "name", "visibility", "visibility_name", "listed",
@@ -1077,6 +1082,8 @@ class TaskManager:
 
         semaphore = asyncio.Semaphore(5)
         db_lock = asyncio.Lock()
+        # One wait for every request: a 429 answers the whole task, not the model that drew it.
+        limited_until = 0.0
         creator_breakdown: Dict[str, Dict[str, int]] = {}
         covers: list[tuple[int, str | None]] = []
 
@@ -1088,8 +1095,12 @@ class TaskManager:
 
         async with httpx.AsyncClient(headers=headers, timeout=20.0, follow_redirects=True) as client:
 
+            async def wait_out_limit() -> None:
+                while not self._cancelled(task_id) and time.time() < limited_until:
+                    await asyncio.sleep(min(1.0, limited_until - time.time()))
+
             async def process_single_model(model_id: int):
-                nonlocal processed_count, ingested_count, tombstone_count, failed_count, auth_token
+                nonlocal processed_count, ingested_count, tombstone_count, failed_count, auth_token, limited_until
                 if self._cancelled(task_id):
                     return
 
@@ -1115,6 +1126,9 @@ class TaskManager:
                                 return
                             if not auth_token:
                                 break
+                            await wait_out_limit()
+                            if self._cancelled(task_id):
+                                return
                             try:
                                 log_layer("http", logging.DEBUG, f"Requesting metadata: GET {url} (Attempt {attempt})")
                                 res = await client.get(url)
@@ -1132,10 +1146,18 @@ class TaskManager:
                                     log_layer("http", logging.WARNING, f"Model #{model_id}: 401, sign-in expired.")
                                     break
                                 elif res.status_code == 429:
-                                    wait_time = int(res.headers.get("Retry-After", 5))
-                                    self._append_log(task_id, f"Rate limited on model {model_id}. Waiting {wait_time}s...")
-                                    log_layer("http", logging.WARNING, f"Model #{model_id}: 429 Rate limited. Sleeping {wait_time}s.")
-                                    await asyncio.sleep(wait_time)
+                                    # int() of an HTTP-date Retry-After raised, and the except below then
+                                    # retried after a second instead of waiting.
+                                    asked = mmf_refusals.retry_after_seconds(res.headers.get("Retry-After"))
+                                    wait_time = METADATA_LIMIT_WAIT_SECONDS if asked is None else asked
+                                    if time.time() + wait_time > limited_until:
+                                        limited_until = time.time() + wait_time
+                                        self._append_log(
+                                            task_id,
+                                            f"MMF asked for a pause (HTTP 429) on model {model_id}. "
+                                            f"Every request waits {mmf_refusals.describe_wait(wait_time)}.",
+                                        )
+                                    log_layer("http", logging.WARNING, f"Model #{model_id}: 429 Rate limited. Waiting {wait_time:.0f}s.")
                                     continue
                                 elif res.status_code in (404, 410):
                                     self._append_log(task_id, f"Model {model_id} currently unavailable (HTTP {res.status_code}). Tombstone retained.")

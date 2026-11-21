@@ -61,6 +61,11 @@ COUNT_INCOMPLETE_JOBS = "SELECT COUNT(*) FROM download_jobs WHERE status IN ('pe
 
 COUNT_JOBS_BY_STATUS = "SELECT COUNT(*) FROM download_jobs WHERE status = ?;"
 
+# A cleared job's issues stay listed with nothing left to retry them, as 136 models' did on 2026-11-19.
+_WITH_OPEN_ISSUES = "EXISTS (SELECT 1 FROM download_issues i WHERE i.model_id = download_jobs.model_id AND i.resolved_at IS NULL)"
+COUNT_INCOMPLETE_JOBS_WITH_ISSUES = f"SELECT COUNT(*) FROM download_jobs WHERE status IN ('pending', 'failed') AND {_WITH_OPEN_ISSUES};"
+COUNT_JOBS_BY_STATUS_WITH_ISSUES = f"SELECT COUNT(*) FROM download_jobs WHERE status = ? AND {_WITH_OPEN_ISSUES};"
+
 # Completed with issues isn't a stored status. It's a finished job whose model still has a flagged file,
 # so every place that counts 'completed' as done keeps working, and it clears itself.
 WITH_ISSUES = (

@@ -169,6 +169,28 @@ SELECT_DOWNLOAD_JOBS = """
 
 COUNT_MODEL_FILES_FOR_QUEUE = "SELECT COUNT(*), COALESCE(SUM(size_bytes), 0) FROM model_files WHERE model_id = ?;"
 
+# Download Again: a file with no stored copy, or one Download Issues still lists as not downloaded.
+MISSING_FILE = """
+    (NOT EXISTS (SELECT 1 FROM downloaded_files d WHERE d.file_id = mf.file_id)
+     OR EXISTS (SELECT 1 FROM download_issues i
+                WHERE i.file_id = mf.file_id AND i.resolved_at IS NULL AND i.kind = 'not_downloaded'))
+"""
+
+COUNT_MISSING_FILES_FOR_QUEUE = f"""
+    SELECT COUNT(*), COALESCE(SUM(mf.size_bytes), 0) FROM model_files mf WHERE mf.model_id = ? AND {MISSING_FILE};
+"""
+
+SELECT_MISSING_MODEL_FILES = f"""
+    SELECT mf.file_id, mf.filename, mf.download_url, mf.size_bytes
+    FROM model_files mf WHERE mf.model_id = ? AND {MISSING_FILE} ORDER BY mf.file_id;
+"""
+
+# Back to waiting when the queue holds. It keeps its place, so it's the first to try again.
+UPDATE_DOWNLOAD_JOBS_PUT_BACK = """
+    UPDATE download_jobs SET status = 'pending', started_at = NULL, error_message = NULL
+    WHERE id = ? AND status = 'downloading';
+"""
+
 SELECT_DOWNLOAD_JOB_BY_MODEL = "SELECT 1 FROM download_jobs WHERE model_id = ?;"
 
 # The guard stops a second worker starting on a model that's mid-download, on the same .part file.

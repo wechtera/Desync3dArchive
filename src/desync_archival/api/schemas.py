@@ -288,6 +288,11 @@ class GroupingCheckBody(RequestBody):
     name: str = ""
 
 
+class DownloadAgainBody(RequestBody):
+    """Models to download again. Left out, every model with a file never downloaded."""
+    model_ids: list[int] | None = None
+
+
 class GroupingApplyBody(RequestBody):
     """A person's choice per unit, apply, wait or skip. Units left out go as the checks decided."""
     choices: dict[str, str] = Field(default_factory=dict)

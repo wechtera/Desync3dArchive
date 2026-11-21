@@ -152,19 +152,20 @@ def handle_delete_downloads_queue(
 def _clear_jobs(conn: sqlite3.Connection, clear_status: str | None, confirm: bool) -> tuple[dict[str, Any], int]:
     """Clears a status, or every incomplete job when none is given. Lists them without confirm."""
     if clear_status:
-        count, args = queries.COUNT_JOBS_BY_STATUS, (clear_status,)
+        count, with_issues, args = queries.COUNT_JOBS_BY_STATUS, queries.COUNT_JOBS_BY_STATUS_WITH_ISSUES, (clear_status,)
     else:
-        count, args = queries.COUNT_INCOMPLETE_JOBS, ()
+        count, with_issues, args = queries.COUNT_INCOMPLETE_JOBS, queries.COUNT_INCOMPLETE_JOBS_WITH_ISSUES, ()
     found = conn.execute(count, args).fetchone()[0]
-    audit.record(conn, "queue_clear", not confirm, {"status": clear_status or "incomplete", "jobs": found})
+    listed = conn.execute(with_issues, args).fetchone()[0]
+    audit.record(conn, "queue_clear", not confirm, {"status": clear_status or "incomplete", "jobs": found, "with_issues": listed})
     if not confirm:
-        return {"success": True, "dry_run": True, "would_remove": found}, 200
+        return {"success": True, "dry_run": True, "would_remove": found, "with_issues": listed}, 200
     with conn:
         if clear_status:
             conn.execute(queries.DELETE_DOWNLOAD_JOBS_BY_STATUS_V2, (clear_status,))
         else:
             conn.execute(queries.DELETE_DOWNLOAD_JOBS_BY_STATUS)
-    return {"success": True, "dry_run": False, "removed": found, "kept": 0}, 200
+    return {"success": True, "dry_run": False, "removed": found, "kept": 0, "with_issues": listed}, 200
 
 
 def handle_post_downloads_control(

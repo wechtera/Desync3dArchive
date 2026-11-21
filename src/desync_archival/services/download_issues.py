@@ -1,8 +1,9 @@
 """Files a download couldn't finish cleanly, kept until the owner settles each one.
 
 Two kinds. size_differs: both tries delivered the same bytes, but not the size MMF lists, so the
-file was kept and needs a look. not_downloaded: the file failed twice and needs a manual
-download. A file has at most one open issue. A clean download, Keep, or an upload resolves it.
+file was kept and needs a look. not_downloaded: the file failed twice, and Download Again queues it,
+or the owner uploads it. A file has at most one open issue. A clean download, Keep, or an upload
+resolves it.
 """
 
 import sqlite3
@@ -17,6 +18,8 @@ KEPT = "kept"
 UPLOADED = "uploaded"
 DOWNLOADED = "downloaded"
 RESOLVED_SHOWN = 100
+# Already in the queue, so Download Again leaves the job as it is.
+QUEUED = ("pending", "downloading", "staging_complete", "offloading")
 
 
 class IssueRefused(ValueError):
@@ -101,6 +104,27 @@ def keep_all(conn: sqlite3.Connection, model_id: int) -> dict[str, Any]:
     result = {"success": True, "model_id": model_id, "kept": kept, "left": left}
     audit.record(conn, "download_issue_keep_all", False, result)
     return result
+
+
+def download_again_plan(conn: sqlite3.Connection, model_ids: list[int] | None = None) -> dict[str, Any]:
+    """The models Download Again queues: each with a file never downloaded, or only those given.
+
+    A model already in the queue is counted and left alone, so a second press changes nothing.
+    """
+    conn.row_factory = sqlite3.Row
+    rows = conn.execute(queries.SELECT_NOT_DOWNLOADED_MODELS).fetchall()
+    if model_ids is not None:
+        wanted = set(model_ids)
+        rows = [row for row in rows if row["model_id"] in wanted]
+    if not rows:
+        raise IssueRefused("Nothing here needs downloading again. Its files were settled or downloaded.", 409)
+    queue = [row for row in rows if row["job_status"] not in QUEUED]
+    return {
+        "queue": [row["model_id"] for row in queue],
+        "files": sum(row["files"] for row in queue),
+        "listed_bytes": sum(row["listed_bytes"] for row in queue),
+        "already_queued": len(rows) - len(queue),
+    }
 
 
 def open_issue(conn: sqlite3.Connection, issue_id: int) -> sqlite3.Row:

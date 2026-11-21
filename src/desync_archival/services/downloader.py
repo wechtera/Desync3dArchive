@@ -18,6 +18,7 @@ import time
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import unquote, urlsplit
@@ -26,10 +27,17 @@ import httpx
 
 from desync_archival import settings as app_config
 from desync_archival.db.queries import downloader as queries
-from desync_archival.services import auth_service, download_issues, identity, secret_store
+from desync_archival.services import (
+    auth_service,
+    download_issues,
+    identity,
+    secret_store,
+)
+from desync_archival.services import mmf_refusals as refusals
 from desync_archival.services.archive_peeker import ArchivePeeker
 from desync_archival.services.db import scoped_connection
 from desync_archival.services.logger import job_logged, log_layer, logger
+from desync_archival.services.mmf_refusals import MmfRefused, QueueHeld
 from desync_archival.services.paths import (
     distinct_filename,
     sanitize_segment,
@@ -87,11 +95,16 @@ class StorageUnavailableError(Exception):
 # Path Sanitization & Validation Helpers
 # -----------------------------------------------------------------------------
 
-def queue_models(conn: sqlite3.Connection, download_manager: Any, model_ids: list[int]) -> int:
+def queue_models(conn: sqlite3.Connection, download_manager: Any, model_ids: list[int], missing_only: bool = False) -> int:
+    """Queues models. missing_only is Download Again: only files with no stored copy, or still in Download Issues."""
     queued = 0
+    if download_manager:
+        # Marked before the jobs exist, so a worker that wakes early can't take one for a full download.
+        download_manager.mark_missing_only(model_ids, missing_only)
+    count = queries.COUNT_MISSING_FILES_FOR_QUEUE if missing_only else queries.COUNT_MODEL_FILES_FOR_QUEUE
     with conn:
         for model_id in model_ids:
-            files, size = conn.execute(queries.COUNT_MODEL_FILES_FOR_QUEUE, (model_id,)).fetchone()
+            files, size = conn.execute(count, (model_id,)).fetchone()
             # Check first: the update changes nothing for a live job, and that mustn't read as "no job yet".
             if conn.execute(queries.SELECT_DOWNLOAD_JOB_BY_MODEL, (model_id,)).fetchone():
                 queued += conn.execute(queries.UPDATE_DOWNLOAD_JOBS_FOR_QUEUE, (files or 0, size or 0, model_id)).rowcount
@@ -213,6 +226,8 @@ class Fetched:
     content_type: str
     sent_name: str
     page: bool
+    # Host and path the answer came from, without the signed query, to tell a sign-in page from a limit page.
+    page_at: str = ""
 
     def described(self) -> str:
         kind = self.content_type.split(";")[0].strip() or "no stated type"
@@ -221,7 +236,8 @@ class Fetched:
 
 class SizeDiffers(FileProblem):
     def __init__(self, filename: str, expected: int, fetched: Fetched, page: bool):
-        what = "a web page, not the file" if page else f"sent as {fetched.described()}"
+        from_where = f", from {fetched.page_at}" if fetched.page_at else ""
+        what = f"a web page, not the file{from_where}" if page else f"sent as {fetched.described()}"
         super().__init__(f"Size mismatch on {filename}: expected {expected}, got {fetched.size} ({what})")
         self.fetched = fetched
         self.received = fetched.size
@@ -243,6 +259,13 @@ def looks_like_page(path: Path, content_type: str) -> bool:
     return head.startswith(PAGE_STARTS)
 
 
+def answered_from(url: httpx.URL) -> str:
+    """Host and path on MMF's own site. Only the host elsewhere, because a file server's path can be signed."""
+    if url.host == "www.myminifactory.com":
+        return f"{url.host}{url.path}"
+    return url.host
+
+
 def disposition_name(header: str) -> str:
     """The filename a server gave in Content-Disposition, or an empty string."""
     match = re.search(r"filename\*=(?:UTF-8'')?([^;]+)", header, re.IGNORECASE)
@@ -252,15 +275,24 @@ def disposition_name(header: str) -> str:
     return match.group(1).strip() if match else ""
 
 
-def check_zip(path: Path, name: str) -> None:
-    """Raises FileProblem for a damaged ZIP, and removes it so a retry starts clean."""
+def check_zip(path: Path, name: str) -> bool:
+    """Raises FileProblem for a damaged ZIP, and removes it so a retry starts clean.
+
+    Returns False for a ZIP that couldn't be checked, which is kept.
+    """
     if path.suffix.lower() != ".zip" and Path(name).suffix.lower() != ".zip":
-        return
+        return True
     try:
         with zipfile.ZipFile(path, "r") as zf:
             bad_file = zf.testzip()
             if bad_file:
                 raise zipfile.BadZipFile(f"Corrupt entry in archive: {bad_file}")
+        return True
+    except NotImplementedError as e:
+        # Python can't read every compression method, Deflate64 among them, and that says nothing about
+        # the file. The Quest for Goldvein failed twice on 2026-11-19 this way.
+        log_layer("archive", logging.WARNING, f"Kept {name} without a ZIP check: {e}")
+        return False
     except Exception as e:
         path.unlink(missing_ok=True)
         log_layer("archive", logging.ERROR, f"ZIP CRC failed on {name}: {e}")
@@ -334,6 +366,15 @@ class DownloadManager:
         self._downloads_ready = threading.Event()
         self._offloads_ready = threading.Event()
         self._offload_not_before: dict[int, float] = {}
+        # A wait after a 429 is kept in memory: a restart is the owner acting, so the wait ends there.
+        # A hold is the circuit breaker, which survives restarts.
+        self._wait_until = 0.0
+        self._wait_reason = ""
+        self._waited_since_good = False
+        self._pages_in_a_row = 0
+        # Download Again jobs, which fetch only a model's missing files. Lost on a restart, and then
+        # the job downloads the whole model, as any other queued job does.
+        self._missing_only: set[int] = set()
 
         self.active_downloads: Dict[int, Dict[str, Any]] = {}
         self.active_offloads: Dict[int, Dict[str, Any]] = {}
@@ -411,7 +452,75 @@ class DownloadManager:
         with self._get_db() as conn:
             conn.execute(queries.UPDATE_APP_SETTINGS_VALUE_BY_KEY_V2)
             conn.execute(queries.UPDATE_APP_SETTINGS_VALUE_BY_KEY_V3)
+        self._clear_refusals()
         logger.info("[Circuit Breaker] Reset by operator.")
+
+    def _clear_refusals(self) -> None:
+        with self._lock:
+            self._wait_until = 0.0
+            self._wait_reason = ""
+            self._waited_since_good = False
+            self._pages_in_a_row = 0
+
+    def waiting_until(self) -> float:
+        """When a wait after a 429 ends, or 0 when the queue isn't waiting."""
+        with self._lock:
+            return self._wait_until if self._wait_until > time.time() else 0.0
+
+    def _held(self) -> bool:
+        return bool(self.waiting_until()) or self.is_circuit_breaker_tripped()
+
+    def _refused(self, refusal: MmfRefused) -> None:
+        """Waits once after a 429, then holds for the owner. A run of pages holds at once."""
+        now = time.time()
+        hold = ""
+        with self._lock:
+            if refusal.page:
+                hold = str(refusal)
+            elif now < self._wait_until:
+                # Another worker met the same refusal a moment ago, so it's the same wait.
+                self._wait_until = max(self._wait_until, now + refusal.wait)
+            elif self._waited_since_good:
+                hold = refusals.held_again()
+            elif refusal.wait > refusals.WAIT_LONGEST_SECONDS:
+                hold = refusals.held_for_long_wait(refusal.wait)
+            else:
+                self._waited_since_good = True
+                self._wait_until = now + refusal.wait
+                self._wait_reason = str(refusal)
+        if hold:
+            self.trip_circuit_breaker(hold)
+        else:
+            log_layer("http", logging.WARNING, f"{refusal} Downloads wait {refusals.describe_wait(refusal.wait)}, then carry on.")
+
+    def _good_file(self) -> None:
+        with self._lock:
+            self._pages_in_a_row = 0
+            # A transfer that began before the 429 can finish during the wait. It doesn't count.
+            if time.time() >= self._wait_until:
+                self._waited_since_good = False
+
+    def _saw_page(self) -> bool:
+        """Counts a page in place of a file. True once enough in a row say MMF is refusing them all."""
+        with self._lock:
+            self._pages_in_a_row += 1
+            return self._pages_in_a_row >= refusals.PAGES_IN_A_ROW
+
+    def mark_missing_only(self, model_ids: list[int], on: bool) -> None:
+        with self._lock:
+            if on:
+                self._missing_only.update(model_ids)
+            else:
+                self._missing_only.difference_update(model_ids)
+
+    def _is_missing_only(self, model_id: int) -> bool:
+        with self._lock:
+            return model_id in self._missing_only
+
+    def _put_back(self, job: sqlite3.Row, reason: str) -> None:
+        with self._get_db() as conn:
+            conn.execute(queries.UPDATE_DOWNLOAD_JOBS_PUT_BACK, (job["id"],))
+        log_layer("http", logging.WARNING, f"Model #{job['model_id']} goes back to the queue: {reason}")
 
     def start(self):
         """Starts the worker threads. Does nothing if already running."""
@@ -457,8 +566,9 @@ class DownloadManager:
         logger.info("[DownloadManager] Engine paused by operator.")
 
     def resume(self):
-        """Reloads settings and lets workers claim jobs again."""
+        """Reloads settings and lets workers claim jobs again, ending any wait after a 429."""
         self._load_settings()
+        self._clear_refusals()
         self.is_paused = False
         self.wake()
         logger.info("[DownloadManager] Engine resumed by operator.")
@@ -489,7 +599,7 @@ class DownloadManager:
                 time.sleep(WORKER_ERROR_PAUSE_SECONDS)
 
     def _download_next(self, worker_id: int) -> None:
-        if self.is_paused or self.is_circuit_breaker_tripped() or self.needs_reconnect():
+        if self.is_paused or self._held() or self.needs_reconnect():
             time.sleep(1.0)
             return
 
@@ -521,6 +631,11 @@ class DownloadManager:
 
         try:
             self._process_download_to_staging(worker_id, job, work_dir)
+        except MmfRefused as e:
+            self._refused(e)
+            self._put_back(job, str(e))
+        except QueueHeld as e:
+            self._put_back(job, str(e))
         except Exception as e:
             self._handle_download_failure(job, str(e))
         finally:
@@ -563,6 +678,8 @@ class DownloadManager:
             if resp.status_code == 401:
                 self.trip_circuit_breaker("MyMiniFactory OAuth token expired (HTTP 401). Please re-authenticate in settings.")
                 raise RuntimeError("OAuth token expired (HTTP 401)")
+            if resp.status_code == 429:
+                raise refusals.limited(f"the link check for Model #{model_id}", resp.headers.get("Retry-After"))
             if resp.status_code != 200:
                 return False
             obj_data = resp.json()
@@ -606,6 +723,12 @@ class DownloadManager:
 
         if not files:
             raise RuntimeError(f"No file metadata recorded for Model ID {model_id}")
+        if self._is_missing_only(model_id):
+            with self._get_db() as conn:
+                missing = {row["file_id"] for row in conn.execute(queries.SELECT_MISSING_MODEL_FILES, (model_id,))}
+            files = [f for f in files if f["file_id"] in missing]
+            if not files:
+                raise RuntimeError("Nothing left to download again: this model's files in Download Issues were settled.")
         return files
 
     def _show_progress(self, worker_id: int, **values: Any) -> None:
@@ -657,19 +780,30 @@ class DownloadManager:
                 # listing being wrong, not a bad transfer: Duncan Shadow's files did this every time.
                 first_size: int | None = None
                 kept: Fetched | None = None
+                zip_checked = True
                 problem: FileProblem | None = None
                 for try_number in (1, 2):
                     last_try = try_number == 2
+                    # Between files and tries, so a hold stops every worker within one file, not one model.
+                    if self._held():
+                        raise QueueHeld(f"The queue was held before {cleaned_name}.")
                     try:
                         fetched = self._fetch_file(worker_id, client, links[file_id], file_id, part_path, done_bytes)
                         page = fetched.page and Path(filename).suffix.lower() not in PAGE_SUFFIXES
+                        if page and self._saw_page():
+                            part_path.unlink(missing_ok=True)
+                            raise MmfRefused(refusals.held_for_pages(fetched.page_at), page=True)
                         if (expected_size and fetched.size != expected_size) or page:
                             if not last_try or page or fetched.size != first_size:
                                 raise SizeDiffers(filename, expected_size, fetched, page)
                             kept = fetched
-                        check_zip(part_path, cleaned_name)
+                        zip_checked = check_zip(part_path, cleaned_name)
                         problem = None
                         break
+                    except MmfRefused as e:
+                        # Not this file's fault, so no issue: the job goes back to waiting.
+                        self._log_attempt(job, file_id, "held", str(e), e.http_status)
+                        raise
                     except DeadDownloadLink as e:
                         problem = e
                         retry = not last_try and not links_fresh and self._refresh_links(worker_id, job)
@@ -712,7 +846,14 @@ class DownloadManager:
                         "listed": expected_size, "received": final_size, "detail": detail,
                     })
 
+                if not zip_checked:
+                    self._log_attempt(
+                        job, file_id, "kept",
+                        f"Kept {cleaned_name} without a ZIP check: Python can't read the compression method it uses.",
+                    )
+
                 shutil.move(str(part_path), str(staged_path))
+                self._good_file()
                 self._peek(worker_id, model_id, file_id, staged_path, cleaned_name)
                 done_bytes += final_size
 
@@ -752,6 +893,7 @@ class DownloadManager:
 
         if not staged_files_info:
             raise RuntimeError(nothing_downloaded(issues))
+        self.mark_missing_only([model_id], False)
 
         flagged = f", {len(issues)} need attention in Download Issues" if issues else ""
         log_layer("storage", logging.INFO, f"Worker #{worker_id}: Model #{model_id} staging complete ({len(staged_files_info)} files, {done_bytes} bytes{flagged}). Queued for NAS offload.")
@@ -776,6 +918,8 @@ class DownloadManager:
         t0 = time.time()
         received = 0
         with client.stream("GET", dl_url, headers=request_headers) as resp:
+            if resp.status_code == 429:
+                raise refusals.limited(f"file {file_id}", resp.headers.get("Retry-After"))
             if resp.status_code in (404, 410):
                 raise DeadDownloadLink(f"HTTP {resp.status_code} downloading file {file_id}", http_status=resp.status_code)
             if resp.status_code in (401, 403):
@@ -812,9 +956,10 @@ class DownloadManager:
                     self._show_progress(worker_id, downloaded_bytes=done_bytes + already + received, speed_bps=speed)
             content_type = resp.headers.get("content-type", "")
             sent_name = disposition_name(resp.headers.get("content-disposition", ""))
+            page_at = answered_from(resp.url)
 
         # A dropped connection raises above and keeps its .part for the next attempt.
-        return Fetched(part_path.stat().st_size, content_type, sent_name, looks_like_page(part_path, content_type))
+        return Fetched(part_path.stat().st_size, content_type, sent_name, looks_like_page(part_path, content_type), page_at)
 
     def _peek(self, worker_id: int, model_id: int, file_id: int, staged_path: Path, cleaned_name: str) -> None:
         """Indexes an archive's contents. A failure here never costs the download."""
@@ -1062,6 +1207,8 @@ class DownloadManager:
         with self._lock:
             active_dl_list = list(self.active_downloads.values())
             active_off_list = list(self.active_offloads.values())
+            wait_reason = self._wait_reason
+        wait_until = self.waiting_until()
 
         return {
             "is_running": self.is_running,
@@ -1069,6 +1216,8 @@ class DownloadManager:
             "reconnect_required": self.needs_reconnect(),
             "circuit_breaker_tripped": bool(cb_row and cb_row["value"] == "1"),
             "circuit_breaker_reason": cb_reason["value"] if cb_reason else "",
+            "wait_until": datetime.fromtimestamp(wait_until, UTC).isoformat() if wait_until else None,
+            "wait_reason": wait_reason if wait_until else "",
             "active_downloads": active_dl_list,
             "active_offloads": active_off_list,
             "active_workers": active_dl_list,

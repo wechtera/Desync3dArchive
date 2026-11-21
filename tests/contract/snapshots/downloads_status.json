@@ -25,7 +25,9 @@
       "open_issues": 0,
       "queued_jobs": [],
       "queued_total": 0,
-      "reconnect_required": false
+      "reconnect_required": false,
+      "wait_reason": "",
+      "wait_until": null
     },
     "location": null,
     "status": 200
