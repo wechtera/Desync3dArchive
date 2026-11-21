@@ -125,6 +125,21 @@ test.describe('clearing jobs', () => {
     ]);
   });
 
+  test('one model with issues among several reads right', async ({ page }) => {
+    page.preview = { success: true, dry_run: true, would_remove: 2, with_issues: 1 };
+    page.once('dialog', (dialog) => { page.calls.push({ dialog: dialog.message() }); dialog.dismiss(); });
+    await clear(page, 'confirmPurgeIncomplete');
+    expect(page.calls.find(c => c.dialog).dialog).toContain('1 of these models has files in Download Issues.');
+  });
+
+  test('a single job with issues reads right', async ({ page }) => {
+    page.preview = { success: true, dry_run: true, would_remove: 1, with_issues: 1 };
+    page.once('dialog', (dialog) => { page.calls.push({ dialog: dialog.message() }); dialog.dismiss(); });
+    await clear(page, 'clearQueueStatus', 'failed');
+    expect(page.calls.find(c => c.dialog).dialog).toContain('Clear 1 failed job from the queue?');
+    expect(page.calls.find(c => c.dialog).dialog).toContain('Its model has files in Download Issues.');
+  });
+
   test('with no issues the confirm says nothing about them', async ({ page }) => {
     page.preview = { success: true, dry_run: true, would_remove: 1, with_issues: 0 };
     page.once('dialog', (dialog) => { page.calls.push({ dialog: dialog.message() }); dialog.dismiss(); });

@@ -456,7 +456,7 @@ export function clearQuestion(what, preview) {
   const count = preview.would_remove || 0;
   const jobs = `${count} ${what} job${count === 1 ? '' : 's'}`;
   const listed = preview.with_issues
-    ? `\n\n${count === 1 ? 'Its model has' : `${preview.with_issues} of these models have`} files in Download Issues. `
+    ? `\n\n${count === 1 ? 'Its model has' : `${preview.with_issues} of these models ${preview.with_issues === 1 ? 'has' : 'have'}`} files in Download Issues. `
       + 'They stay listed there, and Download Again in Download Issues queues them later.'
     : '';
   return `Clear ${jobs} from the queue? Downloads in progress and completed files stay.${listed}`;
