@@ -329,6 +329,44 @@ class DownloadAgainTests(DownloadAgainCase):
             self.run_stage(Server({FILE_URL: [ok(self.CONTENT)]}))
 
 
+class DownloadAgainNameTests(IssueCase):
+    """Two files MMF names a.stl, and the second was never downloaded. Download Again named it a.stl
+    too, so the NAS move replaced the first file with it (E72, found in the 1.0.4 review)."""
+    SECOND_NAME = "a.stl"
+    EXPECTED = "a_10.stl"
+    OTHER = b"c" * 1000
+
+    def setUp(self):
+        super().setUp()
+        with self.conn:
+            self.conn.execute("""
+                INSERT INTO model_files (file_id, model_id, filename, size_bytes, download_url, source, external_key)
+                VALUES (10, 5, ?, 1000, ?, 'mmf', '10')
+            """, (self.SECOND_NAME, SECOND_URL))
+        self.run_stage(Server({FILE_URL: [ok(self.CONTENT)], SECOND_URL: [httpx.Response(500)]}))
+        self.dm._process_nas_offload(1, self.claim_offload(), self.vault)
+        self.dm.is_running = True
+        queue_models(self.conn, self.dm, [5], missing_only=True)
+        self.run_stage(Server({SECOND_URL: [ok(self.OTHER)]}))
+        self.dm._process_nas_offload(1, self.claim_offload(), self.vault)
+
+    def test_the_stored_file_keeps_its_bytes(self):
+        self.assertEqual(self.nas_file().read_bytes(), self.CONTENT)
+
+    def test_the_missing_file_takes_the_name_a_full_download_gives_it(self):
+        self.assertEqual((self.nas_file().parent / self.EXPECTED).read_bytes(), self.OTHER)
+
+    def test_each_file_has_its_own_place(self):
+        paths = {row[0] for row in self.conn.execute("SELECT vault_path FROM downloaded_files WHERE model_id = 5")}
+        self.assertEqual(len(paths), 2)
+
+
+class DownloadAgainNameCaseTests(DownloadAgainNameTests):
+    """The NAS share treats A.STL and a.stl as one file."""
+    SECOND_NAME = "A.STL"
+    EXPECTED = "A_10.STL"
+
+
 class DownloadAgainRouteTests(DownloadAgainCase):
     def setUp(self):
         super().setUp()

@@ -184,6 +184,7 @@ SELECT_MISSING_MODEL_FILES = f"""
     SELECT mf.file_id, mf.filename, mf.download_url, mf.size_bytes
     FROM model_files mf WHERE mf.model_id = ? AND {MISSING_FILE} ORDER BY mf.file_id;
 """
+SELECT_STORED_NAMES_BY_MODEL = "SELECT file_id, cleaned_filename FROM downloaded_files WHERE model_id = ?;"
 
 # Back to waiting when the queue holds. It keeps its place, so it's the first to try again.
 UPDATE_DOWNLOAD_JOBS_PUT_BACK = """

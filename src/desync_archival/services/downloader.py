@@ -731,6 +731,15 @@ class DownloadManager:
                 raise RuntimeError("Nothing left to download again: this model's files in Download Issues were settled.")
         return files
 
+    def _names_stored_beside(self, model_id: int, files: list[sqlite3.Row]) -> set[str]:
+        # Download Again fetches only some of a model's files, and the NAS move replaces whatever
+        # has the same name. Without these, a second `a.stl` that was stored as `a_10.stl` would come
+        # back as `a.stl` and overwrite the first one.
+        fetching = {f["file_id"] for f in files}
+        with self._get_db() as conn:
+            rows = conn.execute(queries.SELECT_STORED_NAMES_BY_MODEL, (model_id,)).fetchall()
+        return {row["cleaned_filename"].casefold() for row in rows if row["cleaned_filename"] and row["file_id"] not in fetching}
+
     def _show_progress(self, worker_id: int, **values: Any) -> None:
         with self._lock:
             if worker_id in self.active_downloads:
@@ -754,7 +763,7 @@ class DownloadManager:
         done_bytes = 0
         staged_files_info = []
         issues: list[dict[str, Any]] = []
-        taken_names: set[str] = set()
+        taken_names = self._names_stored_beside(model_id, files)
         links = {f["file_id"]: f["download_url"] for f in files}
         self._show_progress(worker_id, total_bytes=total_bytes)
 
