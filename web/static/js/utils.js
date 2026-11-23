@@ -40,6 +40,10 @@ export function formatBytes(bytes, decimals = 1) {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
 }
 
+export function plural(count, word, many = `${word}s`) {
+  return `${Number(count).toLocaleString()} ${count === 1 ? word : many}`;
+}
+
 export function getFileExtension(filename) {
   if (!filename) return 'FILE';
   const parts = filename.split('.');

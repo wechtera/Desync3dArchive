@@ -29,6 +29,7 @@ import {
   rejectGroupingSuggestion
 } from '../api.js';
 import { showToast } from './settings.js';
+import { confirmAction, notify, notifyError } from '../dialogs.js';
 
 const PREVIEW_WATCH_MS = 30 * 60 * 1000;
 const PREVIEW_WATCH_INTERVAL_MS = 5000;
@@ -175,7 +176,7 @@ export async function handleAddExternalLibrary(event) {
   const default_creator = creatorInput ? creatorInput.value.trim() : '';
 
   if (!path) {
-    alert('Please specify a directory path for the in-place library.');
+    notify('Please specify a directory path for the in-place library.');
     return;
   }
 
@@ -188,10 +189,10 @@ export async function handleAddExternalLibrary(event) {
       if (creatorInput) creatorInput.value = '';
       await loadExternalLibraries();
     } else {
-      alert(`Failed to add library: ${res.error}`);
+      notifyError(`Failed to add library: ${res.error}`);
     }
   } catch (err) {
-    alert(`Registration error: ${err.message}`);
+    notifyError(`Registration error: ${err.message}`);
   }
 }
 
@@ -204,10 +205,10 @@ export async function handleScanExternalLibrary(libraryId, libraryName) {
         actions.refreshTasksStatus();
       }
     } else {
-      alert(`Failed to start scan: ${res.error}`);
+      notifyError(`Failed to start scan: ${res.error}`);
     }
   } catch (err) {
-    alert(`Scan error: ${err.message}`);
+    notifyError(`Scan error: ${err.message}`);
   }
 }
 
@@ -232,7 +233,7 @@ async function startLibraryPass(lib, mode) {
     actions.checkHealth?.();
     if (before) watchForFinishedPreview(lib, before.finished_at);
   } catch (err) {
-    alert(`Could not start: ${err.message}`);
+    notifyError(`Could not start: ${err.message}`);
   }
 }
 
@@ -245,21 +246,21 @@ async function approveReviewed(lib) {
     await startLibraryPass(lib, 'add');
     await loadLibraryPreview(lib);
   } catch (err) {
-    alert(`Approval failed: ${err.message}`);
+    notifyError(`Approval failed: ${err.message}`);
   }
 }
 
 async function approveAndAdd(lib) {
   const skipped = [...previews[lib.id].held];
   const unread = flaggedUnreviewed(previews[lib.id].report);
-  if (unread && !confirm(`${unread} flagged models are in releases you haven't reviewed. Add them anyway?`)) return;
+  if (unread && !(await confirmAction(`${unread} flagged models are in releases you haven't reviewed. Add them anyway?`, { title: 'Unreviewed releases', confirmLabel: 'Add anyway' }))) return;
   try {
     const res = await approveLibraryPreview(lib.id, skipped);
     showToast(`Approved ${res.approved} folders.`);
     await startLibraryPass(lib, 'add');
     await loadLibraryPreview(lib);
   } catch (err) {
-    alert(`Approval failed: ${err.message}`);
+    notifyError(`Approval failed: ${err.message}`);
   }
 }
 
@@ -388,7 +389,7 @@ async function changeImageQueue(action) {
     await postImageQueue(action);
     await loadImageQueue();
   } catch (err) {
-    alert(`Image queue: ${err.message}`);
+    notifyError(`Image queue: ${err.message}`);
   }
 }
 
@@ -416,7 +417,7 @@ export async function loadImageQueue() {
 
 /** Unlinks a library, after asking. Files are untouched. */
 export async function handleDeleteExternalLibrary(libraryId, libraryName) {
-  if (!confirm(`Are you sure you want to unlink '${libraryName}'?\n\nNOTE: No physical files or directories on your storage will be touched or deleted.`)) {
+  if (!(await confirmAction(`Are you sure you want to unlink '${libraryName}'?\n\nNOTE: No physical files or directories on your storage will be touched or deleted.`, { title: 'Unlink library', confirmLabel: 'Unlink', danger: true }))) {
     return;
   }
   try {
@@ -425,10 +426,10 @@ export async function handleDeleteExternalLibrary(libraryId, libraryName) {
       showToast(res.message || `Library '${libraryName}' unlinked.`);
       await loadExternalLibraries();
     } else {
-      alert(`Failed to remove library: ${res.error}`);
+      notifyError(`Failed to remove library: ${res.error}`);
     }
   } catch (err) {
-    alert(`Remove error: ${err.message}`);
+    notifyError(`Remove error: ${err.message}`);
   }
 }
 
@@ -790,12 +791,12 @@ async function acceptSuggestion() {
     closeReview();
     await source.refresh();
   } catch (err) {
-    alert(`Accept failed: ${err.message}`);
+    notifyError(`Accept failed: ${err.message}`);
   }
 }
 
 async function rejectSuggestion() {
-  if (!confirm('Reject the suggestion and keep today\'s grouping? It stays out of later exports until its files change.')) return;
+  if (!(await confirmAction('Reject the suggestion and keep today\'s grouping? It stays out of later exports until its files change.', { title: 'Reject suggestion', confirmLabel: 'Reject' }))) return;
   const { source, data } = review;
   try {
     await source.reject();
@@ -804,7 +805,7 @@ async function rejectSuggestion() {
     closeReview();
     await source.refresh();
   } catch (err) {
-    alert(`Reject failed: ${err.message}`);
+    notifyError(`Reject failed: ${err.message}`);
   }
 }
 
@@ -857,8 +858,14 @@ function drawReview() {
   `, body);
 }
 
+function discardChanges() {
+  return confirmAction('Discard your unsaved changes to this release?', {
+    title: 'Unsaved changes', confirmLabel: 'Discard changes', danger: true,
+  });
+}
+
 async function showReview(source, focusKey = '') {
-  if (review?.dirty && !confirm('Discard your unsaved changes to this release?')) return;
+  if (review?.dirty && !(await discardChanges())) return;
   try {
     const data = await source.load();
     review = {
@@ -872,7 +879,7 @@ async function showReview(source, focusKey = '') {
     const first = review.cards.find(c => c.key === review.focus) || review.cards.find(c => concernsOf(c).length);
     if (first) focusCard(first);
   } catch (err) {
-    alert(`Could not open it: ${err.message}`);
+    notifyError(`Could not open it: ${err.message}`);
   }
 }
 
@@ -971,7 +978,7 @@ async function browseImport(folder = '') {
       </div>
     `, body);
   } catch (err) {
-    alert(err.message);
+    notifyError(err.message);
   }
 }
 
@@ -988,7 +995,7 @@ export async function handleImportFile() {
     drawImportPicked();
     actions.checkHealth?.();
   } catch (err) {
-    alert(err.message);
+    notifyError(err.message);
   }
 }
 
@@ -1035,12 +1042,12 @@ async function saveReview(reviewed, advance) {
     else if (advance) closeReview();
     else await source.again();
   } catch (err) {
-    alert(`Save failed: ${err.message}`);
+    notifyError(`Save failed: ${err.message}`);
   }
 }
 
 async function resetReview() {
-  if (!confirm(`Put ${review.data.release} back to the code's guess?`)) return;
+  if (!(await confirmAction(`Put ${review.data.release} back to the code's guess?`, { title: 'Reset release', confirmLabel: 'Reset', danger: true }))) return;
   try {
     const { source } = review;
     await source.reset();
@@ -1048,12 +1055,12 @@ async function resetReview() {
     await source.refresh();
     await source.again();
   } catch (err) {
-    alert(`Reset failed: ${err.message}`);
+    notifyError(`Reset failed: ${err.message}`);
   }
 }
 
-export function closeReview() {
-  if (review?.dirty && !confirm('Discard your unsaved changes to this release?')) return;
+export async function closeReview() {
+  if (review?.dirty && !(await discardChanges())) return;
   review = null;
   actions.closeModal('library-review-modal');
 }

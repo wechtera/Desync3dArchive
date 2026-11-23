@@ -11,6 +11,7 @@ import {
 } from '../api.js';
 import { ensureRenderStyles, renderSTLViewDropdown } from './models.js';
 import { showToast } from './settings.js';
+import { notifyError } from '../dialogs.js';
 
 const SEARCH_DELAY_MS = 250;
 
@@ -71,7 +72,7 @@ function tagPicker(add, done) {
       await add(box.value.trim());
       await done();
     } catch (err) {
-      alert(err.message);
+      notifyError(err.message);
     }
   };
   return html`
@@ -117,7 +118,7 @@ async function stashSelection() {
     showToast(`Added ${res.added} to ${res.stash}.${left ? ` ${left} couldn't be added.` : ''}`);
     actions.checkHealth?.();
   } catch (err) {
-    alert(`Could not stash: ${err.message}`);
+    notifyError(`Could not stash: ${err.message}`);
   }
 }
 

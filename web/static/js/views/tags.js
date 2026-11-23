@@ -6,6 +6,7 @@ import { actions, registerActions } from '../actions.js';
 import { html, render } from '../template.js';
 import { fetchTags, postTag } from '../api.js';
 import { showToast } from './settings.js';
+import { confirmAction, notifyError, promptText } from '../dialogs.js';
 
 const SEARCH_DELAY_MS = 250;
 let searchTimer = null;
@@ -16,17 +17,22 @@ async function act(payload, done) {
     showToast(done);
     await loadTagsPage();
   } catch (err) {
-    alert(err.message);
+    notifyError(err.message);
   }
 }
 
-function renameTag(name) {
-  const next = prompt(`Rename ${name}. Using an existing tag merges them.`, name);
+async function renameTag(name) {
+  const next = await promptText(`Rename ${name}. Using an existing tag merges them.`, {
+    title: 'Rename tag', value: name, confirmLabel: 'Rename',
+  });
   if (next && next.trim() !== name) act({ action: 'rename', name, new_name: next }, `Renamed ${name}.`);
 }
 
-function deleteTag(name, uses) {
-  if (confirm(`Delete ${name} from ${uses} items? Imports won't add it back.`)) act({ action: 'delete', name }, `Deleted ${name}.`);
+async function deleteTag(name, uses) {
+  const remove = await confirmAction(`Delete ${name} from ${uses} items? Imports won't add it back.`, {
+    title: 'Delete tag', confirmLabel: 'Delete', danger: true,
+  });
+  if (remove) act({ action: 'delete', name }, `Deleted ${name}.`);
 }
 
 function createTag() {

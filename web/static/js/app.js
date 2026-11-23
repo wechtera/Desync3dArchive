@@ -45,6 +45,7 @@ import {
   loadCreators,
   filterByCreator
 } from './views/creators.js';
+import { notify, notifyError } from './dialogs.js';
 
 // --- View: Downloads, Vault Reconciliation & Storage Maintenance ---
 import {
@@ -462,8 +463,8 @@ export async function saveStorageConfig() {
   const nasPath = nasInput ? nasInput.value.trim() : '';
   const workPath = workInput ? workInput.value.trim() : '';
 
-  if (!workPath) return alert('Please enter a valid Local Staging path.');
-  if (!nasPath) return alert('Please enter a valid NAS / Vault Target path.');
+  if (!workPath) return notify('Please enter a valid Local Staging path.');
+  if (!nasPath) return notify('Please enter a valid NAS / Vault Target path.');
 
   try {
     await apiSaveStorageConfig({ download_root_path: nasPath, download_work_path: workPath });
@@ -471,7 +472,7 @@ export async function saveStorageConfig() {
     checkHealth();
     refreshCurrentView();
   } catch (err) {
-    alert(err.message);
+    notifyError(err.message);
   }
 }
 

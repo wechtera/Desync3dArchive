@@ -18,6 +18,7 @@ import {
 } from '../api.js';
 import { formatBytes } from '../utils.js';
 import { appendToBody, html, nothing, render } from '../template.js';
+import { confirmAction, notify, notifyError } from '../dialogs.js';
 
 const UNAVAILABLE_NOTE = 'Library unlinked. Not available for local download, slice or print.';
 
@@ -238,7 +239,7 @@ export async function handleExportStash(stashId) {
     }
   } catch (err) {
     console.error('Stash export error:', err);
-    alert(`Failed to start slicer export:\n\n${err.message}`);
+    notifyError(`Failed to start slicer export:\n\n${err.message}`);
   } finally {
     if (exportBtn) {
       exportBtn.disabled = false;
@@ -329,13 +330,13 @@ async function pollExportTaskProgress(taskId) {
 
     if (targetTask.status === 'failed') {
       closeExportProgressModal();
-      alert(`Stash export task failed:\n\n${targetTask.error_message || targetTask.progress_label || 'Extraction error'}`);
+      notifyError(`Stash export task failed:\n\n${targetTask.error_message || targetTask.progress_label || 'Extraction error'}`);
       return;
     }
 
     if (targetTask.status === 'cancelled') {
       closeExportProgressModal();
-      alert('Stash export was cancelled.');
+      notify('Stash export was cancelled.');
       return;
     }
 
@@ -360,7 +361,7 @@ export async function cancelExportTask(taskId) {
     });
     closeExportProgressModal();
   } catch (err) {
-    alert(`Failed to cancel task: ${err.message}`);
+    notifyError(`Failed to cancel task: ${err.message}`);
   }
 }
 
@@ -526,7 +527,7 @@ export async function handleCreateStash() {
   const makeActive = makeActiveCheckbox ? makeActiveCheckbox.checked : false;
 
   if (!name) {
-    alert('Please enter a name for the new stash.');
+    notify('Please enter a name for the new stash.');
     return;
   }
 
@@ -543,7 +544,7 @@ export async function handleCreateStash() {
     currentSelectedStashId = res.stash.id;
     await loadStashesView();
   } catch (err) {
-    alert(`Failed to create stash: ${err.message}`);
+    notifyError(`Failed to create stash: ${err.message}`);
   }
 }
 
@@ -553,13 +554,13 @@ export async function handleSetActiveStash(stashId) {
     updateHeaderStashWidget(res.active_stash);
     await loadStashesView();
   } catch (err) {
-    alert(`Failed to set active stash: ${err.message}`);
+    notifyError(`Failed to set active stash: ${err.message}`);
   }
 }
 
 /** Deletes a stash after asking. Files are untouched. */
 export async function handleDeleteStash(stashId, stashName) {
-  if (!confirm(`Delete stash manifest "${stashName}"?\n\nThis will only delete the logical staging manifest. Downloaded models and original library files on disk will NEVER be touched.`)) {
+  if (!(await confirmAction(`Delete stash manifest "${stashName}"?\n\nThis will only delete the logical staging manifest. Downloaded models and original library files on disk will NEVER be touched.`, { title: 'Delete stash', confirmLabel: 'Delete stash', danger: true }))) {
     return;
   }
 
@@ -570,7 +571,7 @@ export async function handleDeleteStash(stashId, stashName) {
     }
     await loadStashesView();
   } catch (err) {
-    alert(`Failed to delete stash: ${err.message}`);
+    notifyError(`Failed to delete stash: ${err.message}`);
   }
 }
 
@@ -586,7 +587,7 @@ export async function handleRemoveStashItem(itemId) {
       updateHeaderStashWidget(activeRes.active_stash);
     }
   } catch (err) {
-    alert(`Failed to remove item: ${err.message}`);
+    notifyError(`Failed to remove item: ${err.message}`);
   }
 }
 

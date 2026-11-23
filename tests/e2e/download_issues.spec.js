@@ -1,5 +1,6 @@
 // Download Issues and History's "Completed with issues". The Python half is tests/test_download_issues.py.
 const { test, expect } = require('@playwright/test');
+const { watchPopups } = require('./popups');
 
 const KEPT = {
   id: 11, file_id: 545058, model_id: 136138, kind: 'size_differs', listed_bytes: 197131215, received_bytes: 17192220,
@@ -101,7 +102,7 @@ test('the count shows on the Reconcile tab and the Download Issues tab', async (
 
 test('Keep is offered only for a kept file, and settles it', async ({ page }) => {
   await expect(card(page, MISSING).getByRole('button', { name: 'Keep as is' })).toHaveCount(0);
-  page.once('dialog', (dialog) => dialog.accept());
+  await watchPopups(page);
   await card(page, KEPT).getByRole('button', { name: 'Keep as is' }).click();
   await expect(page.locator('.issues-banner')).toHaveText('Kept ogre-butcher-pot.chitubox.');
   await expect(page.locator('.issue-card')).toHaveCount(1);
@@ -140,12 +141,12 @@ test('another kind of file is refused before anything is sent', async ({ page })
 
 test('another name asks first, and a no sends nothing', async ({ page }) => {
   const input = card(page, KEPT).locator('.issue-file-input');
-  page.once('dialog', (dialog) => dialog.dismiss());
+  await watchPopups(page, () => 'cancel');
   await input.setInputFiles({ name: 'pot.chitubox', mimeType: 'application/octet-stream', buffer: Buffer.alloc(10, 1) });
   await expect(page.locator('.issue-card')).toHaveCount(2);
   expect(page.calls).toEqual([]);
 
-  page.once('dialog', (dialog) => dialog.accept());
+  await watchPopups(page);
   await input.setInputFiles({ name: 'pot.chitubox', mimeType: 'application/octet-stream', buffer: Buffer.alloc(10, 1) });
   await expect(page.locator('.issue-card')).toHaveCount(1);
   expect(new URL(page.calls[0].url).searchParams.get('confirm')).toBe('1');
@@ -209,7 +210,7 @@ test('a model with a scrambled size list says so once and keeps all its stored f
   const model = page.locator('.issue-model[data-model-id="136138"]');
   await expect(model.locator('.issue-scrambled')).toContainText("MMF's size list for this model is out of order");
   await expect(model).toContainText('1 still moving to the NAS');
-  page.once('dialog', (dialog) => { page.calls.push({ dialog: dialog.message() }); dialog.accept(); });
+  await watchPopups(page, (text) => { page.calls.push({ dialog: text }); return 'confirm'; });
   await model.locator('.issue-keep-all').click();
   await expect(page.locator('.issues-banner')).toHaveText('Kept 1 file of Ogre Butchers (presupported). 1 still open.');
   expect(page.calls.find(c => c.dialog).dialog).toContain('ogre-butcher-pot.chitubox: 16.4 MB');
@@ -220,7 +221,7 @@ test('a model with a scrambled size list says so once and keeps all its stored f
 test('Download Again for everything asks once, then queues and says what it did', async ({ page }) => {
   const bar = page.locator('#issue-download-all');
   await expect(bar).toContainText('1 file across 1 model was never downloaded, about 188 MB as MMF lists it.');
-  page.once('dialog', (dialog) => { page.calls.push({ dialog: dialog.message() }); dialog.accept(); });
+  await watchPopups(page, (text) => { page.calls.push({ dialog: text }); return 'confirm'; });
   await page.locator('#btn-download-again-all').click();
   await expect(page.locator('.issues-banner')).toHaveText(
     'Queued 1 model to download 1 missing file again. Each issue clears when its file downloads.',
@@ -236,7 +237,7 @@ test('Download Again for everything asks once, then queues and says what it did'
 });
 
 test('a no to Download Again for everything sends nothing', async ({ page }) => {
-  page.once('dialog', (dialog) => dialog.dismiss());
+  await watchPopups(page, () => 'cancel');
   await page.locator('#btn-download-again-all').click();
   await expect(page.locator('#issue-download-all')).toBeVisible();
   expect(page.calls).toEqual([]);

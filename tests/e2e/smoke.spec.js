@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { watchPopups } = require('./popups');
 
 const TABS = ['models', 'releases', 'creators', 'downloads', 'stashes', 'settings', 'help'];
 
@@ -181,7 +182,7 @@ test('clearing task history previews, then confirms', async ({ page }) => {
     });
   });
   const messages = [];
-  page.on('dialog', (dialog) => { messages.push(dialog.message()); dialog.accept(); });
+  await watchPopups(page, (text) => { messages.push(text); return 'confirm'; });
   await page.goto('/#settings');
   await page.evaluate(async () => (await import('/static/js/actions.js')).actions.clearTaskHistory());
   expect(messages[0]).toContain('Clear 4');
@@ -194,7 +195,7 @@ test('declining the dialog sends no destructive request', async ({ page }) => {
     bodies.push(route.request().postDataJSON());
     await route.fulfill({ json: { success: true, dry_run: true, would_delete: 4 } });
   });
-  page.on('dialog', (dialog) => dialog.dismiss());
+  await watchPopups(page, () => 'cancel');
   await page.goto('/#settings');
   await page.evaluate(async () => (await import('/static/js/actions.js')).actions.clearTaskHistory());
   expect(bodies).toEqual([{}]);

@@ -1,6 +1,7 @@
 // LLM Grouping (E54) as a person uses it. The Python half is tests/test_grouping_routes.py and the
 // other test_grouping files; here the API is stubbed so each screen state can be reached on purpose.
 const { test, expect } = require('@playwright/test');
+const { watchPopups } = require('./popups');
 
 const SUGGESTION_ITEM = {
   id: 5, import_id: 3, unit: 'archive:1', title: 'Vampire Court', creator: 'Titan Forge', bucket: 'medium',
@@ -85,7 +86,7 @@ test.beforeEach(async ({ page, context }) => {
   page.calls = [];
   page.report = GOOD_REPORT;
   page.on('pageerror', (error) => page.pageErrors.push(error.message));
-  page.on('dialog', (dialog) => { page.calls.push({ dialog: dialog.message() }); dialog.accept(); });
+  await watchPopups(page, (text) => { page.calls.push({ dialog: text }); return 'confirm'; });
   await page.route('**/*', (route) => {
     const { hostname } = new URL(route.request().url());
     return hostname === '127.0.0.1' ? route.continue() : route.abort();
@@ -285,7 +286,7 @@ test('rejecting asks first, then keeps today\'s grouping', async ({ page }) => {
 test('undo asks first and says what it left alone', async ({ page }) => {
   await page.locator('.grouping-import .grouping-undo').click();
   expect(page.calls.some(c => c.dialog?.startsWith('Undo answer-01.json?'))).toBe(true);
-  await expect(page.locator('#settings-toast')).toContainText('Restored 2 units. 1 unit was changed since, so it was left alone.');
+  await expect(page.locator('.app-toast')).toContainText('Restored 2 units. 1 unit was changed since, so it was left alone.');
   const shown = page.locator('#grouping-undo-outcome');
   await expect(shown).toContainText('Margo: Changed since the import applied: Margo is now called Margo the Angel.');
   await expect(shown.locator('.grouping-totals')).toContainText('Every file is still listed: 60,006 files, 42,463 artifacts');

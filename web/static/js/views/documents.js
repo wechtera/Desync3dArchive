@@ -7,6 +7,7 @@ import { html, imageFallback, nothing, render, safeUrl } from '../template.js';
 import { formatBytes } from '../utils.js';
 import { fetchDocuments, stashDocument, updateDocuments as startUpdate, queueDownloads } from '../api.js';
 import { showToast } from './settings.js';
+import { notifyError } from '../dialogs.js';
 
 const STATE_LABELS = {
   on_disk: 'On disk',
@@ -30,7 +31,7 @@ async function addToStash(doc) {
     showToast(`Added to ${res.stash_name || 'the stash'}.`);
     actions.checkHealth?.();
   } catch (err) {
-    alert(err.message);
+    notifyError(err.message);
   }
 }
 
@@ -39,7 +40,7 @@ async function queueCollection(doc) {
     await queueDownloads({ model_ids: [doc.collection_id] });
     showToast(`${doc.collection} queued for download.`);
   } catch (err) {
-    alert(err.message);
+    notifyError(err.message);
   }
 }
 
@@ -112,7 +113,7 @@ export async function updateDocuments() {
     showToast(`PDF update started (Task #${res.task_id}). Follow it on the Tasks tab.`);
     actions.checkHealth?.();
   } catch (err) {
-    alert(err.message);
+    notifyError(err.message);
   }
 }
 

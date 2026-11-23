@@ -1,13 +1,14 @@
 // Browser side of the review's priority list. The Python half is tests/test_priority_items.py.
 const { test, expect } = require('@playwright/test');
+const { watchPopups } = require('./popups');
 
 test.beforeEach(async ({ page }) => {
   page.pageErrors = [];
   page.dialogs = [];
   page.on('pageerror', (error) => page.pageErrors.push(error.message));
-  page.on('dialog', async (dialog) => {
-    page.dialogs.push(dialog.message());
-    await dialog.accept();
+  await watchPopups(page, (text) => {
+    page.dialogs.push(text);
+    return 'confirm';
   });
   await page.route('**/*', (route) => {
     const { hostname } = new URL(route.request().url());

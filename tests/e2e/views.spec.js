@@ -1,5 +1,6 @@
 // Behavior of each view, with mocked API data so tests can use hostile names.
 const { test, expect } = require('@playwright/test');
+const { watchPopups } = require('./popups');
 
 const HOSTILE = `Evil<img src=x onerror="window.xss=1">'"<b>`;
 
@@ -301,7 +302,7 @@ test.describe('duplicate report', () => {
       deleted = route.request().postDataJSON();
       return route.fulfill({ json: { success: true } });
     });
-    page.on('dialog', (dialog) => dialog.accept());
+    await watchPopups(page);
     await page.goto('/#downloads');
     await page.locator('#group-reconcile').click();
     const card = page.locator('[data-card="duplicate_scan"]');
@@ -347,7 +348,7 @@ test.describe('duplicate report', () => {
       return route.fulfill({ json: { success: true, purged: 1 } });
     });
     const dialogs = [];
-    page.on('dialog', (dialog) => { dialogs.push(dialog.message()); dialog.accept(); });
+    await watchPopups(page, (text, kind) => { if (kind === 'question') dialogs.push(text); return 'confirm'; });
     await page.goto('/');
     await page.evaluate(async () => (await import('/static/js/actions.js')).actions.switchTab('settings'));
     await expect(page.locator('#pending-deletion-status')).toContainText('2 files');
@@ -499,19 +500,21 @@ test.describe('stashes', () => {
   });
 
   test('deleting asks with the name, then calls the API', async ({ page }) => {
-    let method;
+    // Every method, because the list reloads after the delete and fetches this stash again.
+    const methods = [];
     await open(page);
     await page.route('**/api/stashes/3', async (route) => {
-      method = route.request().method();
+      const method = route.request().method();
+      methods.push(method);
       if (method !== 'DELETE') return route.fallback();
       return route.fulfill({ json: { success: true } });
     });
     const messages = [];
-    page.on('dialog', (dialog) => { messages.push(dialog.message()); dialog.accept(); });
+    await watchPopups(page, (text) => { messages.push(text); return 'confirm'; });
     await page.getByRole('button', { name: 'Delete Stash' }).click();
     await expect.poll(() => messages.length).toBe(1);
     expect(messages[0]).toContain(HOSTILE);
-    await expect.poll(() => method).toBe('DELETE');
+    await expect.poll(() => methods).toContain('DELETE');
   });
 
   test('removing an item calls the API', async ({ page }) => {
@@ -618,7 +621,7 @@ test.describe('settings', () => {
     await expect(page.getByText(HOSTILE)).toBeVisible();
     await expect(page.locator('body img[src="x"]')).toHaveCount(0);
     await page.locator('.preview-release-check[data-release="Odd Release"]').uncheck();
-    page.on('dialog', (dialog) => dialog.accept());
+    await watchPopups(page);
     await page.locator('#btn-approve-preview').click();
     await expect.poll(() => mode).toBe('add');
     expect(approved).toEqual({ skip_releases: ['Odd Release'] });
@@ -1072,7 +1075,7 @@ test.describe('settings', () => {
     await first.getByRole('button', { name: 'Previous' }).click();
     await expect(first.locator('.preview-release-check').first()).not.toBeChecked();
     await first.getByRole('button', { name: 'Next' }).click();
-    page.on('dialog', (dialog) => dialog.accept());
+    await watchPopups(page);
     await first.locator('#btn-approve-preview').click();
     await expect.poll(() => approved?.skip || approved?.skipped || approved?.held || approved).toBeTruthy();
     expect(JSON.stringify(approved)).toContain(name);
@@ -1226,7 +1229,7 @@ test.describe('settings', () => {
     await mock(page, '/api/settings/libraries', { libraries: [{ id: 2, name: 'Lib', path: '/l', exists: true, total_models: 1, total_files: 2, disk_bytes: 1 }] });
     let scanned = false;
     await page.route('**/api/settings/libraries/2/scan', (route) => { scanned = true; return route.fulfill({ json: { success: true, task_id: 1 } }); });
-    page.on('dialog', (dialog) => dialog.accept());
+    await watchPopups(page);
     await page.goto('/#downloads');
     await page.locator('#group-external').click();
     await page.locator('#sub-btn-libraries').click();

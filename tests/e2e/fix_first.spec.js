@@ -1,5 +1,6 @@
 // Browser side of the 2026-11-01 review's first fixes. The Python half is tests/test_fix_first.py.
 const { test, expect } = require('@playwright/test');
+const { watchPopups } = require('./popups');
 
 const release = (overrides) => ({
   id: '362414_2021-05', designer_name: 'Maker', release_month: '2021-05', model_count: 4, total_files: 9,
@@ -16,9 +17,9 @@ test.beforeEach(async ({ page }) => {
   page.dialogs = [];
   page.answer = true;
   page.on('pageerror', (error) => page.pageErrors.push(error.message));
-  page.on('dialog', async (dialog) => {
-    page.dialogs.push(dialog.message());
-    await (page.answer ? dialog.accept() : dialog.dismiss());
+  await watchPopups(page, (text) => {
+    page.dialogs.push(text);
+    return page.answer ? 'confirm' : 'cancel';
   });
   await page.route('**/*', (route) => {
     const { hostname } = new URL(route.request().url());

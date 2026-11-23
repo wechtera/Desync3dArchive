@@ -3,6 +3,7 @@ import { fetchReleases, fetchAudit, fetchModels, fetchCreators, queueDownloads, 
 import { formatBytes, statusBadge } from '../utils.js';
 import { html, imageFallback, nothing, render, stopPropagation } from '../template.js';
 import { renderModelCard } from './models.js';
+import { notifyError } from '../dialogs.js';
 
 let currentReleasePage = 1;
 const releasePageSize = 36;
@@ -309,7 +310,7 @@ export async function queueReleasePack(releaseId) {
   try {
     await queueDownloads({ release_id: releaseId });
   } catch (err) {
-    alert(`Couldn't queue this pack: ${err.message}`);
+    notifyError(`Couldn't queue this pack: ${err.message}`);
   }
   actions.refreshCurrentView();
 }

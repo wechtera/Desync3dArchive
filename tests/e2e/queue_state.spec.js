@@ -1,6 +1,7 @@
 // Why downloads aren't moving, on every screen (E68), and the Clear confirms that count Download
 // Issues (E71). The Python half is tests/test_mmf_refusals.py.
 const { test, expect } = require('@playwright/test');
+const { watchPopups } = require('./popups');
 
 const RUNNING = {
   active_downloads: [], active_offloads: [], queued_jobs: [], counts: {}, is_running: true, is_paused: false,
@@ -108,7 +109,7 @@ test.describe('clearing jobs', () => {
   );
 
   test('the confirm names the models that still have Download Issues', async ({ page }) => {
-    page.once('dialog', (dialog) => { page.calls.push({ dialog: dialog.message() }); dialog.dismiss(); });
+    await watchPopups(page, (text) => { page.calls.push({ dialog: text }); return 'cancel'; });
     await clear(page, 'confirmPurgeIncomplete');
     const asked = page.calls.find(c => c.dialog).dialog;
     expect(asked).toContain('Clear 317 pending and failed jobs from the queue?');
@@ -118,7 +119,7 @@ test.describe('clearing jobs', () => {
   });
 
   test('a yes clears them', async ({ page }) => {
-    page.once('dialog', (dialog) => dialog.accept());
+    await watchPopups(page);
     await clear(page, 'clearQueueStatus', 'failed');
     expect(page.calls.filter(c => c.method === 'DELETE').map(c => c.body)).toEqual([
       { clear_status: 'failed' }, { clear_status: 'failed', confirm: true },
@@ -127,14 +128,14 @@ test.describe('clearing jobs', () => {
 
   test('one model with issues among several reads right', async ({ page }) => {
     page.preview = { success: true, dry_run: true, would_remove: 2, with_issues: 1 };
-    page.once('dialog', (dialog) => { page.calls.push({ dialog: dialog.message() }); dialog.dismiss(); });
+    await watchPopups(page, (text) => { page.calls.push({ dialog: text }); return 'cancel'; });
     await clear(page, 'confirmPurgeIncomplete');
     expect(page.calls.find(c => c.dialog).dialog).toContain('1 of these models has files in Download Issues.');
   });
 
   test('a single job with issues reads right', async ({ page }) => {
     page.preview = { success: true, dry_run: true, would_remove: 1, with_issues: 1 };
-    page.once('dialog', (dialog) => { page.calls.push({ dialog: dialog.message() }); dialog.dismiss(); });
+    await watchPopups(page, (text) => { page.calls.push({ dialog: text }); return 'cancel'; });
     await clear(page, 'clearQueueStatus', 'failed');
     expect(page.calls.find(c => c.dialog).dialog).toContain('Clear 1 failed job from the queue?');
     expect(page.calls.find(c => c.dialog).dialog).toContain('Its model has files in Download Issues.');
@@ -142,7 +143,7 @@ test.describe('clearing jobs', () => {
 
   test('with no issues the confirm says nothing about them', async ({ page }) => {
     page.preview = { success: true, dry_run: true, would_remove: 1, with_issues: 0 };
-    page.once('dialog', (dialog) => { page.calls.push({ dialog: dialog.message() }); dialog.dismiss(); });
+    await watchPopups(page, (text) => { page.calls.push({ dialog: text }); return 'cancel'; });
     await clear(page, 'clearQueueStatus', 'pending');
     expect(page.calls.find(c => c.dialog).dialog).toBe(
       'Clear 1 pending job from the queue? Downloads in progress and completed files stay.',
@@ -151,7 +152,7 @@ test.describe('clearing jobs', () => {
 
   test('nothing to clear says so instead of asking', async ({ page }) => {
     page.preview = { success: true, dry_run: true, would_remove: 0, with_issues: 0 };
-    page.once('dialog', (dialog) => { page.calls.push({ dialog: dialog.message() }); dialog.accept(); });
+    await watchPopups(page, (text) => { page.calls.push({ dialog: text }); return 'confirm'; });
     await clear(page, 'clearQueueStatus', 'pending');
     expect(page.calls.find(c => c.dialog).dialog).toBe('There are no pending jobs to clear.');
     expect(page.calls.filter(c => c.method === 'DELETE')).toHaveLength(1);

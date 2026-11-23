@@ -5,7 +5,7 @@
  */
 
 import { actions, registerActions } from '../actions.js';
-import { formatBytes, parseServerTime } from '../utils.js';
+import { formatBytes, parseServerTime, plural } from '../utils.js';
 import { appendToBody, html, imageFallback, nothing, render, safeUrl, stopPropagation } from '../template.js';
 import {
   apiFetch,
@@ -22,19 +22,14 @@ import {
   fetchExternalLibraries,
   fetchInactive
 } from '../api.js';
+import { confirmAction, notify, notifyError } from '../dialogs.js';
 
 let currentBrowsePath = '';
 let targetInputId = '';
 
+// Kept under its old name because most screens import it from here.
 export function showToast(message) {
-  const toast = document.getElementById('settings-toast');
-  if (toast) {
-    toast.textContent = message;
-    toast.classList.add('show');
-    setTimeout(() => toast.classList.remove('show'), 3500);
-  } else {
-    console.log('[Toast]', message);
-  }
+  notify(message);
 }
 
 /**
@@ -233,14 +228,14 @@ export async function loadPendingDeletion() {
 }
 
 async function runPendingPurge(items) {
-  if (!confirm(`Permanently delete these ${items.length} files? This can't be undone.`)) return;
+  if (!(await confirmAction(`Permanently delete these ${items.length} files? This can't be undone.`, { title: 'Purge files', confirmLabel: `Delete ${plural(items.length, 'file')}`, danger: true }))) return;
   try {
     const res = await purgePendingDeletion({ confirm: true, ids: items.map((item) => item.id) });
     showToast(`Purged ${res.purged} files.`);
     await drawPendingDeletion();
     loadPendingDeletion();
   } catch (err) {
-    alert(`Purge failed: ${err.message}`);
+    notifyError(`Purge failed: ${err.message}`);
   }
 }
 
@@ -255,7 +250,7 @@ async function restoreItem(item) {
     loadPendingDeletion();
     actions.loadDuplicateResults?.();
   } catch (err) {
-    alert(`Restore failed: ${err.message}`);
+    notifyError(`Restore failed: ${err.message}`);
   }
 }
 
@@ -304,7 +299,7 @@ export async function openPendingPurge() {
     await drawPendingDeletion();
     actions.openModal('pending-purge-modal');
   } catch (err) {
-    alert(`Could not read pending deletion: ${err.message}`);
+    notifyError(`Could not read pending deletion: ${err.message}`);
   }
 }
 
@@ -320,7 +315,7 @@ async function saveSchedules(event) {
     showToast('Schedules saved.');
     loadHealth();
   } catch (err) {
-    alert(err.message);
+    notifyError(err.message);
   }
 }
 
@@ -459,7 +454,7 @@ async function backupAction(payload, done) {
     showToast(done(await postBackups(payload)));
     await loadBackups();
   } catch (err) {
-    alert(err.message);
+    notifyError(err.message);
   }
 }
 
@@ -693,15 +688,15 @@ export async function saveLoggingSettings() {
     if (data.success) {
       showToast('Logging configuration applied.');
     } else {
-      alert(`Failed to save logging configuration: ${data.error}`);
+      notifyError(`Failed to save logging configuration: ${data.error}`);
     }
   } catch (err) {
-    alert(`Request error: ${err.message}`);
+    notifyError(`Request error: ${err.message}`);
   }
 }
 
 export async function purgeLogs(days = 14) {
-  if (!confirm(`Are you sure you want to delete rotated log files and audit records older than ${days} days?`)) {
+  if (!(await confirmAction(`Are you sure you want to delete rotated log files and audit records older than ${days} days?`, { title: 'Purge logs', confirmLabel: 'Delete', danger: true }))) {
     return;
   }
   try {
@@ -715,10 +710,10 @@ export async function purgeLogs(days = 14) {
       showToast(data.message);
       loadDirectoryUsage();
     } else {
-      alert(`Log purge failed: ${data.error}`);
+      notifyError(`Log purge failed: ${data.error}`);
     }
   } catch (err) {
-    alert(`Request error: ${err.message}`);
+    notifyError(`Request error: ${err.message}`);
   }
 }
 
@@ -742,7 +737,7 @@ export async function saveSettingsForm() {
       const parsed = JSON.parse(rawJson);
       cleanJson = JSON.stringify(parsed);
     } catch (e) {
-      return alert('Raw Browser Cookies JSON is not valid JSON format.');
+      return notifyError('Raw Browser Cookies JSON is not valid JSON format.');
     }
   }
 
@@ -780,10 +775,10 @@ export async function saveSettingsForm() {
       loadSettings();
       loadDirectoryUsage();
     } else {
-      alert(`Failed saving settings: ${data.error || 'Server error'}`);
+      notifyError(`Failed saving settings: ${data.error || 'Server error'}`);
     }
   } catch (err) {
-    alert(`Failed saving settings: ${err.message}`);
+    notifyError(`Failed saving settings: ${err.message}`);
   }
 }
 
@@ -801,10 +796,10 @@ export async function saveAuthCredentials() {
       showToast('OAuth credentials saved.');
       loadAuthStatus();
     } else {
-      alert(`Failed to save credentials: ${data.error}`);
+      notifyError(`Failed to save credentials: ${data.error}`);
     }
   } catch (err) {
-    alert(`Request error: ${err.message}`);
+    notifyError(`Request error: ${err.message}`);
   }
 }
 
@@ -820,10 +815,10 @@ export async function connectAccount() {
     if (data.auth_url) {
       window.location.href = data.auth_url;
     } else {
-      alert(data.error || 'Failed to generate MyMiniFactory login authorization URL.');
+      notifyError(data.error || 'Failed to generate MyMiniFactory login authorization URL.');
     }
   } catch (err) {
-    alert(`Connection error: ${err.message}`);
+    notifyError(`Connection error: ${err.message}`);
   }
 }
 
@@ -842,12 +837,12 @@ export async function logOut() {
     await apiFetch('/api/logout', { method: 'POST' });
     window.location.href = '/login';
   } catch (err) {
-    alert(`Log out error: ${err.message}`);
+    notifyError(`Log out error: ${err.message}`);
   }
 }
 
 export async function disconnectAccount() {
-  if (!confirm('Disconnect this MyMiniFactory account?')) return;
+  if (!(await confirmAction('Disconnect this MyMiniFactory account?', { title: 'Disconnect account', confirmLabel: 'Disconnect', danger: true }))) return;
   try {
     const res = await apiFetch('/api/auth/disconnect', { method: 'POST' });
     const data = await res.json();
@@ -856,7 +851,7 @@ export async function disconnectAccount() {
       loadAuthStatus();
     }
   } catch (err) {
-    alert(`Disconnect error: ${err.message}`);
+    notifyError(`Disconnect error: ${err.message}`);
   }
 }
 
@@ -865,12 +860,12 @@ export async function testAccountConnection() {
     const res = await apiFetch('/api/auth/status');
     const data = await res.json();
     if (data.connected) {
-      alert(`Connection active! Authenticated as @${data.username} (ID: ${data.user_id}).`);
+      notify(`Connection active! Authenticated as @${data.username} (ID: ${data.user_id}).`);
     } else {
-      alert('Connection expired or not connected.');
+      notifyError('Connection expired or not connected.');
     }
   } catch (err) {
-    alert(`Test error: ${err.message}`);
+    notifyError(`Test error: ${err.message}`);
   }
 }
 
@@ -946,7 +941,7 @@ export async function purgeStashExports(days = 14) {
   try {
     const preview = await (await purge({ days })).json();
     const size = formatBytes(preview.reclaimable_bytes || 0);
-    if (!confirm(`Delete ${preview.would_purge} print queue stash folders older than ${days} days (${size})?`)) {
+    if (!(await confirmAction(`Delete ${preview.would_purge} print queue stash folders older than ${days} days (${size})?`, { title: 'Purge stash exports', confirmLabel: `Delete ${plural(preview.would_purge, 'folder')}`, danger: true }))) {
       return;
     }
     const res = await purge({ days, confirm: true });
@@ -955,10 +950,10 @@ export async function purgeStashExports(days = 14) {
       showToast(data.message);
       loadDirectoryUsage();
     } else {
-      alert(`Stash purge failed: ${data.error || 'Server error'}`);
+      notifyError(`Stash purge failed: ${data.error || 'Server error'}`);
     }
   } catch (err) {
-    alert(`Request error: ${err.message}`);
+    notifyError(`Request error: ${err.message}`);
   }
 }
 

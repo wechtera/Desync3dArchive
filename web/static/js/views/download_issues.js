@@ -13,6 +13,7 @@ import {
 } from '../api.js';
 import { html, nothing, render } from '../template.js';
 import { formatBytes, formatLocalDateTime as formatDate } from '../utils.js';
+import { confirmAction } from '../dialogs.js';
 
 const KINDS = {
   size_differs: ['status-issues', 'Kept, size differs'],
@@ -162,10 +163,11 @@ function downloadAgainBar() {
 }
 
 async function downloadAgain(modelIds, modelName, scope = null) {
-  if (scope && !confirm(
+  if (scope && !(await confirmAction(
     `Queue ${plural(scope.models, 'model')} to download ${plural(scope.files, 'missing file')} again, `
     + `about ${formatBytes(scope.bytes)}? Files already stored aren't downloaded again.`,
-  )) return;
+    { title: 'Download Again', confirmLabel: `Queue ${plural(scope.models, 'model')}` },
+  ))) return;
   downloading = true;
   paint();
   try {
@@ -214,7 +216,7 @@ async function keepAll(model) {
   const files = items.filter(i => i.model_id === model.model_id && i.kind === 'size_differs' && i.stored);
   const listed = files.map(i => `${i.filename}: ${formatBytes(i.stored_bytes)}`).join('\n');
   const these = files.length === 1 ? 'this file' : `these ${files.length} files`;
-  if (!confirm(`Keep ${these} of ${model.model_name} as they are? Each file's real size replaces the size MMF lists.\n\n${listed}`)) return;
+  if (!(await confirmAction(`Keep ${these} of ${model.model_name} as they are? Each file's real size replaces the size MMF lists.\n\n${listed}`, { title: 'Keep files as they are', confirmLabel: 'Keep' }))) return;
   workingModels.add(model.model_id);
   paint();
   try {
@@ -281,13 +283,13 @@ async function settle(issue, work, doneMessage) {
   await loadDownloadIssues();
 }
 
-function keepIssue(issue) {
+async function keepIssue(issue) {
   const question = `Keep ${issue.filename} as it is? Its real size, ${bytes(issue.stored_bytes)}, replaces the size MMF lists.`;
-  if (!confirm(question)) return;
+  if (!(await confirmAction(question, { title: 'Keep file as it is', confirmLabel: 'Keep' }))) return;
   settle(issue, () => keepDownloadIssue(issue.id), `Kept ${issue.filename}.`);
 }
 
-function pickFile(issue, input) {
+async function pickFile(issue, input) {
   const file = input.files?.[0];
   input.value = '';
   if (!file) return;
@@ -299,7 +301,7 @@ function pickFile(issue, input) {
     return;
   }
   const confirmName = !sameName(issue.filename, file.name);
-  if (confirmName && !confirm(`The file you picked is ${file.name}, but this entry is ${issue.filename}. Use it anyway?`)) return;
+  if (confirmName && !(await confirmAction(`The file you picked is ${file.name}, but this entry is ${issue.filename}. Use it anyway?`, { title: 'Different file name', confirmLabel: 'Use it' }))) return;
   notes.set(issue.id, { ok: true, text: `Uploading ${file.name}, ${formatBytes(file.size)}. A large file takes a minute.` });
   const done = issue.stored
     ? `Uploaded ${issue.filename}. The copy it replaced is in Pending Deletion.`

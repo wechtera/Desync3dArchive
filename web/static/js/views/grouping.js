@@ -20,6 +20,7 @@ import { html, nothing, render } from '../template.js';
 import { formatLocalDateTime as formatDate } from '../utils.js';
 import { openSuggestionReview } from './libraries.js';
 import { showToast } from './settings.js';
+import { confirmAction, notifyError } from '../dialogs.js';
 
 const OUTCOMES = {
   apply: ['status-completed', 'Applies on confirm'],
@@ -133,7 +134,7 @@ async function downloadExport() {
     showToast(`Saved ${filename}. Give the whole zip to the LLM.`);
     await loadGrouping();
   } catch (err) {
-    alert(`Export failed: ${err.message}`);
+    notifyError(`Export failed: ${err.message}`);
   } finally {
     busy = false;
     paint();
@@ -241,7 +242,7 @@ async function check(text, name) {
     await loadGrouping();
   } catch (err) {
     report = null;
-    alert(`Couldn't check it: ${err.message.includes('413') || err.message.includes('too large') ? 'the file is too large. Upload one batch\'s answer at a time.' : err.message}`);
+    notifyError(`Couldn't check it: ${err.message.includes('413') || err.message.includes('too large') ? 'the file is too large. Upload one batch\'s answer at a time.' : err.message}`);
   } finally {
     busy = false;
     paint();
@@ -277,7 +278,7 @@ async function confirmImport(importId, picked = {}) {
     showToast(outcomeLine(outcome));
     await loadGrouping();
   } catch (err) {
-    alert(`Apply failed: ${err.message}`);
+    notifyError(`Apply failed: ${err.message}`);
   } finally {
     busy = false;
     paint();
@@ -290,7 +291,7 @@ async function discardImport(importId) {
     if (report?.import_id === importId) report = null;
     await loadGrouping();
   } catch (err) {
-    alert(err.message);
+    notifyError(err.message);
   }
 }
 
@@ -328,7 +329,7 @@ async function reviewNow(unit) {
     await loadGrouping();
     openSuggestionReview(result.suggestion_id, loadGrouping);
   } catch (err) {
-    alert(`Couldn't open it for review: ${err.message}`);
+    notifyError(`Couldn't open it for review: ${err.message}`);
   } finally {
     busy = false;
     paint();
@@ -558,7 +559,7 @@ function waitingPanel() {
 }
 
 async function undoImport(item) {
-  if (!confirm(`Undo ${item.name}? Each unit it applied goes back to how it was, unless someone has changed it since.`)) return;
+  if (!(await confirmAction(`Undo ${item.name}? Each unit it applied goes back to how it was, unless someone has changed it since.`, { title: 'Undo import', confirmLabel: 'Undo', danger: true }))) return;
   try {
     const result = await undoGroupingImport(item.id);
     undoOutcome = result;
@@ -567,7 +568,7 @@ async function undoImport(item) {
     showToast(`Restored ${plural(result.restored.length, 'unit')}.${left}`);
     await loadGrouping();
   } catch (err) {
-    alert(`Undo failed: ${err.message}`);
+    notifyError(`Undo failed: ${err.message}`);
   }
 }
 
@@ -580,7 +581,7 @@ async function approveTags(item) {
     tagPicks.delete(item.id);
     await loadGrouping();
   } catch (err) {
-    alert(err.message);
+    notifyError(err.message);
   }
 }
 

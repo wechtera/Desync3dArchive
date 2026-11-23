@@ -10,8 +10,9 @@ import {
   fetchScrapesList,
   startIngest
 } from '../api.js';
-import { formatLocalDateTime } from '../utils.js';
+import { formatLocalDateTime, plural } from '../utils.js';
 import { html, render } from '../template.js';
+import { confirmAction, notify, notifyError } from '../dialogs.js';
 
 // The scrape the dialog launched, until its result has been shown.
 let watchedScrapeId = null;
@@ -254,7 +255,7 @@ export async function triggerMetadataIngest() {
     const select = document.getElementById('ingest-scrape-folder-select');
     const folder = select ? select.value.trim() : '';
     if (!folder) {
-      alert('Please select a scrape folder.');
+      notify('Please select a scrape folder.');
       return;
     }
     payload.scrape_folder = folder;
@@ -262,7 +263,7 @@ export async function triggerMetadataIngest() {
     const textarea = document.getElementById('ingest-raw-ids');
     const rawIds = textarea ? textarea.value.trim() : '';
     if (!rawIds) {
-      alert('Please enter at least one numeric model ID.');
+      notify('Please enter at least one numeric model ID.');
       return;
     }
     payload.raw_ids = rawIds;
@@ -300,7 +301,7 @@ export async function triggerMetadataIngest() {
       actions.checkHealth();
     }
   } catch (err) {
-    alert(`Ingest start failed: ${err.message}`);
+    notifyError(`Ingest start failed: ${err.message}`);
     if (triggerBtn) {
       triggerBtn.disabled = false;
       triggerBtn.textContent = 'Start Metadata Ingest';
@@ -372,7 +373,7 @@ export async function cancelActiveTask() {
     await cancelTask();
     await renderTasksView();
   } catch (err) {
-    alert(`Cancellation request failed: ${err.message}`);
+    notifyError(`Cancellation request failed: ${err.message}`);
   } finally {
     if (cancelBtn) {
       cancelBtn.disabled = false;
@@ -383,7 +384,7 @@ export async function cancelActiveTask() {
 
 /** Kills any subprocess and asks the worker to stop, after asking. */
 export async function killActiveTask() {
-  if (!confirm('Force-terminate this task? A scrape or archive unpacking stops now. The task stays listed until its worker ends, and if the worker is stuck, restart the server.')) return;
+  if (!(await confirmAction('Force-terminate this task? A scrape or archive unpacking stops now. The task stays listed until its worker ends, and if the worker is stuck, restart the server.', { title: 'Force-terminate task', confirmLabel: 'Terminate', danger: true }))) return;
   const killBtn = document.getElementById('btn-kill-active-task');
   if (killBtn) {
     killBtn.disabled = true;
@@ -394,7 +395,7 @@ export async function killActiveTask() {
     await killTask();
     await renderTasksView();
   } catch (err) {
-    alert(`Kill request failed: ${err.message}`);
+    notifyError(`Kill request failed: ${err.message}`);
   } finally {
     if (killBtn) {
       killBtn.disabled = false;
@@ -406,11 +407,11 @@ export async function killActiveTask() {
 export async function clearTaskHistory() {
   try {
     const preview = await previewClearTasksHistory();
-    if (!confirm(`Clear ${preview.would_delete} completed, failed, and cancelled pipeline tasks from history?`)) return;
+    if (!(await confirmAction(`Clear ${preview.would_delete} completed, failed, and cancelled pipeline tasks from history?`, { title: 'Clear task history', confirmLabel: `Clear ${plural(preview.would_delete, 'task')}`, danger: true }))) return;
     await clearTasksHistory();
     await renderTasksView();
   } catch (err) {
-    alert(`Clear history failed: ${err.message}`);
+    notifyError(`Clear history failed: ${err.message}`);
   }
 }
 

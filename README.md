@@ -77,6 +77,8 @@ The server does not start by itself after a reboot, so run `start`. Stop the dev
 
 For any other production command, use `scripts/production.sh`, for example `scripts/production.sh python -m desync_archival.dbtool status`.
 
+Before anything changes, the app asks in a window whose buttons say what they do, such as **Clear 2 jobs**. Escape or a click outside answers no. A question about deleting or resetting starts on **Cancel**, so Enter alone changes nothing. Results show in the bottom corner and fade. Errors stay until closed.
+
 ### Linked libraries
 
 Linked libraries such as Loot Studios are read in place and never changed. In **Manage / Retrieve / Reconcile Assets > Linked Libraries**:

@@ -32,8 +32,9 @@ import {
   triggerArchivePeekBackfill,
   triggerCatalogPreviewBackfill
 } from '../api.js';
-import { formatBytes, formatLocalDate, formatLocalDateTime, statusBadge } from '../utils.js';
+import { formatBytes, formatLocalDate, formatLocalDateTime, plural, statusBadge } from '../utils.js';
 import { appendToBody, html, imageFallback, nothing, render, safeUrl, stopPropagation } from '../template.js';
+import { confirmAction, notify, notifyError } from '../dialogs.js';
 
 let currentPendingPage = 1;
 const pendingPageSize = 25;
@@ -396,7 +397,7 @@ function updateSelectedCount() {
 
 export async function queueSelectedModels() {
   if (selectedPendingIds.size === 0) {
-    alert('Please select at least one model to queue.');
+    notify('Please select at least one model to queue.');
     return;
   }
   const ids = Array.from(selectedPendingIds);
@@ -406,13 +407,13 @@ export async function queueSelectedModels() {
     updateSelectedCount();
     actions.refreshCurrentView();
   } catch (err) {
-    alert(`Failed to queue models: ${err.message}`);
+    notifyError(`Failed to queue models: ${err.message}`);
   }
 }
 
 export async function dequeueSelectedModels() {
   if (selectedPendingIds.size === 0) {
-    alert('Please select at least one model to remove.');
+    notify('Please select at least one model to remove.');
     return;
   }
   const ids = Array.from(selectedPendingIds);
@@ -422,7 +423,7 @@ export async function dequeueSelectedModels() {
     updateSelectedCount();
     actions.refreshCurrentView();
   } catch (err) {
-    alert(`Failed to remove models: ${err.message}`);
+    notifyError(`Failed to remove models: ${err.message}`);
   }
 }
 
@@ -431,13 +432,13 @@ export async function queueSingleModel(modelId) {
     await queueDownloads({ model_ids: [modelId] });
     actions.refreshCurrentView();
   } catch (err) {
-    alert(`Queue failed: ${err.message}`);
+    notifyError(`Queue failed: ${err.message}`);
   }
 }
 
 function reportKeptJobs(result) {
   if (result?.kept) {
-    alert(`${result.kept} already started or finished, so they stayed. A running job can't be removed until it ends.`);
+    notify(`${result.kept} already started or finished, so they stayed. A running job can't be removed until it ends.`);
   }
 }
 
@@ -446,7 +447,7 @@ export async function dequeueSingleModel(modelId) {
     reportKeptJobs(await dequeueDownloads({ model_ids: [modelId] }));
     actions.refreshCurrentView();
   } catch (err) {
-    alert(`Cancel failed: ${err.message}`);
+    notifyError(`Cancel failed: ${err.message}`);
   }
 }
 
@@ -462,20 +463,22 @@ export function clearQuestion(what, preview) {
   return `Clear ${jobs} from the queue? Downloads in progress and completed files stay.${listed}`;
 }
 
+export const clearLabel = (preview) => `Clear ${plural(preview.would_remove || 0, 'job')}`;
+
 export async function clearQueueStatus(status = 'pending') {
   try {
     const preview = await dequeueDownloads({ clear_status: status });
     if (!preview.would_remove) {
-      alert(`There are no ${status} jobs to clear.`);
+      notify(`There are no ${status} jobs to clear.`);
       return;
     }
-    if (!confirm(clearQuestion(status, preview))) return;
+    if (!(await confirmAction(clearQuestion(status, preview), { title: 'Clear jobs', confirmLabel: clearLabel(preview), danger: true }))) return;
     await dequeueDownloads({ clear_status: status, confirm: true });
     selectedPendingIds.clear();
     updateSelectedCount();
     actions.refreshCurrentView();
   } catch (err) {
-    alert(`Clear queue failed: ${err.message}`);
+    notifyError(`Clear queue failed: ${err.message}`);
   }
 }
 
@@ -484,15 +487,15 @@ export async function confirmPurgeIncomplete() {
   try {
     const preview = await dequeueDownloads({ purge_incomplete: true });
     if (!preview.would_remove) {
-      alert('There are no pending or failed jobs to clear.');
+      notify('There are no pending or failed jobs to clear.');
       return;
     }
-    if (!confirm(clearQuestion('pending and failed', preview))) return;
+    if (!(await confirmAction(clearQuestion('pending and failed', preview), { title: 'Clear jobs', confirmLabel: clearLabel(preview), danger: true }))) return;
     await dequeueDownloads({ purge_incomplete: true, confirm: true });
     renderActiveTransfers();
     actions.refreshCurrentView();
   } catch (err) {
-    alert(`Purge failed: ${err.message}`);
+    notifyError(`Purge failed: ${err.message}`);
   }
 }
 
@@ -605,7 +608,7 @@ export async function controlDownload(action) {
     // The banners belong to the header poll, which could otherwise take ten seconds to notice.
     actions.checkHealth?.();
   } catch (err) {
-    alert(`Control action failed: ${err.message}`);
+    notifyError(`Control action failed: ${err.message}`);
   }
 }
 
@@ -862,7 +865,7 @@ export async function triggerReconcileScan() {
       throw new Error(res.error || 'Failed to dispatch task');
     }
   } catch (err) {
-    alert(`Failed launching reconciliation: ${err.message}`);
+    notifyError(`Failed launching reconciliation: ${err.message}`);
     if (progressBox) progressBox.style.display = 'none';
     if (btn) {
       btn.disabled = false;
@@ -887,7 +890,7 @@ export async function triggerOrphanAudit() {
     const res = await runReconcileScan('reverse');
     if (!res.success) throw new Error(res.error || 'Failed to dispatch orphan audit');
   } catch (err) {
-    alert(`Failed launching orphan audit: ${err.message}`);
+    notifyError(`Failed launching orphan audit: ${err.message}`);
     if (progressBox) progressBox.style.display = 'none';
   } finally {
     if (btn) {
@@ -901,7 +904,7 @@ export async function cancelReconcile() {
   try {
     await cancelReconcileScan();
   } catch (err) {
-    alert(`Cancel request failed: ${err.message}`);
+    notifyError(`Cancel request failed: ${err.message}`);
   }
 }
 
@@ -994,7 +997,7 @@ async function dismissFinding(m, iss) {
   try {
     await dismissAuditFinding(findingOf(m, iss));
   } catch (err) {
-    alert(`Couldn't dismiss it: ${err.message}`);
+    notifyError(`Couldn't dismiss it: ${err.message}`);
   }
   await loadReconcileView();
 }
@@ -1003,7 +1006,7 @@ async function restoreFinding(d) {
   try {
     await restoreAuditFinding(findingOf(d, d));
   } catch (err) {
-    alert(`Couldn't restore it: ${err.message}`);
+    notifyError(`Couldn't restore it: ${err.message}`);
   }
   await loadReconcileView();
 }
@@ -1089,7 +1092,7 @@ function renderReconcileDiscrepancies(items) {
 }
 
 export async function resetSingleReconcileModel(modelId) {
-  if (!confirm(`Reset Model #${modelId} in database? Its vault record will be cleared and the job set to 'failed' so it can be re-downloaded.`)) return;
+  if (!(await confirmAction(`Reset Model #${modelId} in database? Its vault record will be cleared and the job set to 'failed' so it can be re-downloaded.`, { title: 'Reset model', confirmLabel: 'Reset', danger: true }))) return;
   try {
     const res = await resetReconcileModels([modelId]);
     if (res.success) {
@@ -1102,7 +1105,7 @@ export async function resetSingleReconcileModel(modelId) {
       actions.refreshCurrentView();
     }
   } catch (err) {
-    alert(`Reset failed: ${err.message}`);
+    notifyError(`Reset failed: ${err.message}`);
   }
 }
 
@@ -1115,7 +1118,7 @@ export async function resetAllReconcileDiscrepancies() {
   const resettable = resettableDiscrepancies();
   if (resettable.length === 0) return;
   const count = resettable.length;
-  if (!confirm(`Reset all ${count} discrepant models in the database? Their vault records will be cleared and jobs placed in 'failed' status for batch retry.`)) return;
+  if (!(await confirmAction(`Reset all ${count} discrepant models in the database? Their vault records will be cleared and jobs placed in 'failed' status for batch retry.`, { title: 'Reset models', confirmLabel: `Reset ${plural(count, 'model')}`, danger: true }))) return;
 
   const ids = resettable.map(d => d.model_id);
   try {
@@ -1130,41 +1133,41 @@ export async function resetAllReconcileDiscrepancies() {
       actions.refreshCurrentView();
     }
   } catch (err) {
-    alert(`Reset all failed: ${err.message}`);
+    notifyError(`Reset all failed: ${err.message}`);
   }
 }
 
 export async function deleteSingleOrphan(path) {
-  if (!confirm(`Move this orphan folder to Pending Deletion? It can be restored for 14 days.\n\n${path}`)) return;
+  if (!(await confirmAction(`Move this orphan folder to Pending Deletion? It can be restored for 14 days.\n\n${path}`, { title: 'Move orphan folder', confirmLabel: 'Move to Pending Deletion', danger: true }))) return;
   try {
     const res = await deleteOrphanDirectories([path]);
     if (res.errors?.length) {
-      alert(res.errors.join('\n'));
+      notifyError(res.errors.join('\n'));
     } else if (res.success) {
       currentOrphanDirectories = currentOrphanDirectories.filter(o => o.directory_path !== path);
       renderReverseOrphanSection(document.getElementById('reconcile-orphan-section'), currentOrphanDirectories, currentUntrackedFiles);
     }
   } catch (err) {
-    alert(`Failed deleting directory: ${err.message}`);
+    notifyError(`Failed deleting directory: ${err.message}`);
   }
 }
 
 export async function deleteAllOrphans() {
   if (currentOrphanDirectories.length === 0) return;
   const count = currentOrphanDirectories.length;
-  if (!confirm(`Move all ${count} orphan folders to Pending Deletion? They can be restored for 14 days.`)) return;
+  if (!(await confirmAction(`Move all ${count} orphan folders to Pending Deletion? They can be restored for 14 days.`, { title: 'Move orphan folders', confirmLabel: `Move ${plural(count, 'folder')}`, danger: true }))) return;
 
   const paths = currentOrphanDirectories.map(o => o.directory_path);
   try {
     const res = await deleteOrphanDirectories(paths);
     if (res.errors?.length) {
-      alert(`${res.deleted_count} moved. These were refused, so run the audit again:\n\n${res.errors.join('\n')}`);
+      notifyError(`${res.deleted_count} moved. These were refused, so run the audit again:\n\n${res.errors.join('\n')}`);
     } else if (res.success) {
       currentOrphanDirectories = [];
       renderReverseOrphanSection(document.getElementById('reconcile-orphan-section'), [], currentUntrackedFiles);
     }
   } catch (err) {
-    alert(`Failed deleting orphan directories: ${err.message}`);
+    notifyError(`Failed deleting orphan directories: ${err.message}`);
   }
 }
 
@@ -1177,14 +1180,14 @@ export async function ingestSingleUntracked(modelId, filePath) {
       actions.refreshCurrentView();
     }
   } catch (err) {
-    alert(`Failed ingesting file: ${err.message}`);
+    notifyError(`Failed ingesting file: ${err.message}`);
   }
 }
 
 export async function ingestAllUntracked() {
   if (currentUntrackedFiles.length === 0) return;
   const count = currentUntrackedFiles.length;
-  if (!confirm(`Auto-ingest all ${count} untracked files into the database?`)) return;
+  if (!(await confirmAction(`Auto-ingest all ${count} untracked files into the database?`, { title: 'Ingest untracked files', confirmLabel: `Ingest ${plural(count, 'file')}` }))) return;
 
   const items = currentUntrackedFiles.map(u => ({ model_id: u.model_id, file_path: u.file_path }));
   try {
@@ -1195,7 +1198,7 @@ export async function ingestAllUntracked() {
       actions.refreshCurrentView();
     }
   } catch (err) {
-    alert(`Failed ingesting untracked files: ${err.message}`);
+    notifyError(`Failed ingesting untracked files: ${err.message}`);
   }
 }
 
@@ -1210,7 +1213,7 @@ export async function triggerStagingSweep() {
     currentStagingGarbage = res.items || [];
     renderStagingGarbageResults(res.total_bytes, currentStagingGarbage);
   } catch (err) {
-    alert(`Staging scan failed: ${err.message}`);
+    notifyError(`Staging scan failed: ${err.message}`);
   }
 }
 
@@ -1261,7 +1264,7 @@ function renderStagingGarbageResults(totalBytes, items) {
 }
 
 export async function purgeSingleStagingGarbage(path) {
-  if (!confirm(`Purge this staging file/directory?\n\n${path}`)) return;
+  if (!(await confirmAction(`Purge this staging file/directory?\n\n${path}`, { title: 'Purge staging item', confirmLabel: 'Purge', danger: true }))) return;
   try {
     const res = await purgeStagingGarbage([path]);
     if (res.success) {
@@ -1270,13 +1273,13 @@ export async function purgeSingleStagingGarbage(path) {
       renderStagingGarbageResults(remainingBytes, currentStagingGarbage);
     }
   } catch (err) {
-    alert(`Failed purging: ${err.message}`);
+    notifyError(`Failed purging: ${err.message}`);
   }
 }
 
 export async function purgeAllStagingGarbage() {
   if (currentStagingGarbage.length === 0) return;
-  if (!confirm(`Permanently purge all ${currentStagingGarbage.length} stale staging files/folders?`)) return;
+  if (!(await confirmAction(`Permanently purge all ${currentStagingGarbage.length} stale staging files/folders?`, { title: 'Purge stale staging', confirmLabel: `Purge ${plural(currentStagingGarbage.length, 'item')}`, danger: true }))) return;
   try {
     const res = await purgeStagingGarbage();
     if (res.success) {
@@ -1284,7 +1287,7 @@ export async function purgeAllStagingGarbage() {
       renderStagingGarbageResults(0, []);
     }
   } catch (err) {
-    alert(`Failed purging staging: ${err.message}`);
+    notifyError(`Failed purging staging: ${err.message}`);
   }
 }
 
@@ -1305,7 +1308,7 @@ export async function triggerDuplicateScan(includeShared = false) {
     renderDuplicateResults(await fetchDuplicates(includeShared === true));
     loadRunHistory();
   } catch (err) {
-    alert(`Duplicate scan failed: ${err.message}`);
+    notifyError(`Duplicate scan failed: ${err.message}`);
   }
 }
 
@@ -1325,7 +1328,7 @@ async function decidePair(pair, decision) {
     await postDuplicateDecision(pair.first.file_id, pair.second.file_id, decision);
     await loadDuplicateResults();
   } catch (err) {
-    alert(`Could not save that: ${err.message}`);
+    notifyError(`Could not save that: ${err.message}`);
   }
 }
 
@@ -1333,12 +1336,12 @@ async function deleteSide(side) {
   const ask = side.path
     ? `Move ${side.filename} to .Pending-Deletion and take it out of the catalog? It can be purged after 14 days.`
     : `Take ${side.filename} out of the catalog? It isn't downloaded, so no file moves.`;
-  if (!confirm(ask)) return;
+  if (!(await confirmAction(ask, { title: side.path ? 'Move to Pending Deletion' : 'Remove from catalog', confirmLabel: side.path ? 'Move file' : 'Remove', danger: true }))) return;
   try {
     await deleteDuplicateFile(side.file_id);
     await loadDuplicateResults();
   } catch (err) {
-    alert(`Could not delete it: ${err.message}`);
+    notifyError(`Could not delete it: ${err.message}`);
   }
 }
 
@@ -1411,7 +1414,7 @@ export async function triggerPathDriftScan() {
     currentPathDrifts = res.items || [];
     renderPathDriftResults(currentPathDrifts);
   } catch (err) {
-    alert(`Path drift scan failed: ${err.message}`);
+    notifyError(`Path drift scan failed: ${err.message}`);
   }
 }
 
@@ -1465,13 +1468,13 @@ function renderPathDriftResults(items) {
 async function realignPaths(ids) {
   const preview = await realignModelPaths(ids);
   const moves = preview.would_move.map(item => `${item.current_path}\n  to ${item.canonical_path}`);
-  if (preview.errors.length) alert(preview.errors.join('\n'));
+  if (preview.errors.length) notifyError(preview.errors.join('\n'));
   if (moves.length === 0) return;
   const shown = moves.slice(0, 5).join('\n\n');
   const more = moves.length > 5 ? `\n\nand ${moves.length - 5} more` : '';
-  if (!confirm(`Move ${moves.length} folders on the vault and update the catalog?\n\n${shown}${more}`)) return;
+  if (!(await confirmAction(`Move ${moves.length} folders on the vault and update the catalog?\n\n${shown}${more}`, { title: 'Move folders', confirmLabel: `Move ${plural(moves.length, 'folder')}` }))) return;
   await realignModelPaths(ids, true);
-  alert('Folder moves started. Follow them in Pipeline Tasks, then run the scan again.');
+  notify('Folder moves started. Follow them in Pipeline Tasks, then run the scan again.');
   if (typeof actions.checkHealth === 'function') actions.checkHealth();
 }
 
@@ -1479,7 +1482,7 @@ export async function realignSinglePath(modelId) {
   try {
     await realignPaths([modelId]);
   } catch (err) {
-    alert(`Realign failed: ${err.message}`);
+    notifyError(`Realign failed: ${err.message}`);
   }
 }
 
@@ -1488,7 +1491,7 @@ export async function realignAllPaths() {
   try {
     await realignPaths(currentPathDrifts.map(it => it.model_id));
   } catch (err) {
-    alert(`Realign all failed: ${err.message}`);
+    notifyError(`Realign all failed: ${err.message}`);
   }
 }
 
@@ -1502,12 +1505,12 @@ export async function triggerArchiveInspectionSweep() {
   try {
     const res = await triggerArchivePeekBackfill();
     if (!res.success) throw new Error(res.error || 'Failed to dispatch archive peek backfill');
-    alert('Archive peek backfill dispatched to background pipeline worker. You can monitor progress in Pipeline Tasks.');
+    notify('Archive peek backfill dispatched to background pipeline worker. You can monitor progress in Pipeline Tasks.');
     if (typeof actions.checkHealth === 'function') {
       actions.checkHealth();
     }
   } catch (err) {
-    alert(`Archive peek backfill failed: ${err.message}`);
+    notifyError(`Archive peek backfill failed: ${err.message}`);
   } finally {
     if (btn) {
       btn.disabled = false;
@@ -1520,7 +1523,7 @@ export async function triggerArchiveInspectionSweep() {
 
 export async function addSelectedToStash() {
   if (selectedPendingIds.size === 0) {
-    alert('Please select at least one model to add to stash.');
+    notify('Please select at least one model to add to stash.');
     return;
   }
   const ids = Array.from(selectedPendingIds);
@@ -1555,12 +1558,12 @@ export async function triggerCatalogPreviewSweep() {
   try {
     const res = await triggerCatalogPreviewBackfill();
     if (!res.success) throw new Error(res.error || 'Failed to dispatch catalog preview backfill');
-    alert('Catalog preview cache sweep dispatched to background pipeline worker. Monitor progress in Pipeline Tasks.');
+    notify('Catalog preview cache sweep dispatched to background pipeline worker. Monitor progress in Pipeline Tasks.');
     if (typeof actions.checkHealth === 'function') {
       actions.checkHealth();
     }
   } catch (err) {
-    alert(`Preview cache failed: ${err.message}`);
+    notifyError(`Preview cache failed: ${err.message}`);
   } finally {
     if (btn) {
       btn.disabled = false;

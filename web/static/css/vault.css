@@ -1964,27 +1964,70 @@ pre, .task-log-viewer, .console-output {
   font-family: var(--font-mono);
 }
 
-.toast-notification {
+/* App-styled pop-ups (E73). Toasts sit above every modal, including the 9999 render viewer. */
+.app-toasts {
   position: fixed;
-  bottom: 24px;
-  right: 24px;
-  background: var(--accent-dim);
-  color: var(--text-main);
-  padding: 8px 16px;
-  border: 1px solid var(--accent);
-  font-size: 11px;
-  font-weight: 600;
-  opacity: 0;
-  transform: translateY(8px);
+  right: 16px;
+  bottom: 16px;
+  z-index: 10000;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(420px, calc(100vw - 32px));
   pointer-events: none;
-  transition: opacity 0.2s ease, transform 0.2s ease;
-  z-index: 1000;
 }
+.app-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-small);
+  color: var(--text-body);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+  animation: app-toast-in 160ms ease-out;
+}
+.app-toast-error { border-color: var(--status-alert-border); border-left-color: var(--danger); }
+.app-toast-text { flex: 1; white-space: pre-line; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.app-toast-close {
+  background: none;
+  border: 0;
+  padding: 0 4px;
+  color: var(--text-dim);
+  font-size: 1.1rem;
+  line-height: 1.2;
+  cursor: pointer;
+}
+.app-toast-close:hover { color: var(--text-main); }
+@keyframes app-toast-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .app-toast { animation: none; } }
 
-.toast-notification.show {
-  opacity: 1;
-  transform: translateY(0);
+/* margin: auto centers a modal dialog, and the reset at the top of this file zeroes every margin. */
+.app-dialog {
+  margin: auto;
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-body);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
 }
+.app-dialog::backdrop { background: rgba(10, 14, 11, 0.72); backdrop-filter: blur(3px); }
+.app-dialog-card { display: flex; flex-direction: column; gap: 14px; padding: 22px 24px 20px; }
+.app-dialog-title { margin: 0; font-size: 1.05rem; font-weight: 600; color: var(--text-main); }
+/* Messages use blank lines between parts and can list many folder paths. */
+.app-dialog-message { margin: 0; font-size: 0.9rem; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; }
+.app-dialog-input { width: 100%; border-radius: var(--radius-small); }
+.app-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.btn-action-danger { background: var(--btn-cancel-bg); color: var(--text-main); border: 1px solid var(--status-alert-border); }
+.btn-action-danger:hover:not(:disabled) { background: var(--btn-cancel-hover); border-color: var(--danger); color: var(--text-main); }
 
 /* =========================================================================
    DOCUMENTATION & HELP ARCHITECTURE GUIDE

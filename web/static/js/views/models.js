@@ -17,6 +17,7 @@ import {
 } from '../api.js';
 import { formatBytes, getFileExtension, statusBadge } from '../utils.js';
 import { appendToBody, html, imageFallback, nothing, render, safeUrl, stopPropagation } from '../template.js';
+import { notifyError } from '../dialogs.js';
 
 let currentModelPage = 1;
 const modelPageSize = 24;
@@ -1084,7 +1085,7 @@ export async function switchModelCoverView(modelId, view, btn) {
       imgEl.src = `${res.image_url}?_t=${Date.now()}`;
     }
   } catch (err) {
-    alert(`Failed rendering view: ${err.message}`);
+    notifyError(`Failed rendering view: ${err.message}`);
   } finally {
     if (parentRow && btn) {
       const labelMap = {
