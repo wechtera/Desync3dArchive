@@ -7,7 +7,7 @@
   "response": {
     "content_type": "application/json",
     "json": {
-      "current_version": "1.0.4",
+      "current_version": "1.0.5",
       "discrepancies": [],
       "dismissed": [],
       "orphan_directories": [],
