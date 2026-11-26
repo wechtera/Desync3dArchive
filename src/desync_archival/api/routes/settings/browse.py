@@ -111,6 +111,8 @@ def handle_post_tags(
         return _tag_action(lambda: tags.set_aside(conn, names))
     if action == "bring_back_duplicates":
         return _tag_action(lambda: tags.bring_back(conn))
+    if action == "unmerge":
+        return _tag_action(lambda: tags.unmerge(conn, name))
     return {"success": False, "error": f"Unknown action '{action}'"}, 400
 
 

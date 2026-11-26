@@ -59,7 +59,7 @@ def hints(conn: sqlite3.Connection, search: str, limit: int = SUGGESTION_LIMIT) 
 
 
 def create(conn: sqlite3.Connection, name: str) -> str:
-    """Creates a tag, or brings back a blocked one.
+    """Creates a tag, or brings back a blocked or merged one as a tag of its own.
 
     Raises:
         TagRefused: The tag change wasn't made.
@@ -70,6 +70,8 @@ def create(conn: sqlite3.Connection, name: str) -> str:
     with conn:
         conn.execute(queries.INSERT_TAG, (tag,))
         conn.execute(queries.UNBLOCK_TAG, (tag,))
+        # Creating a merged spelling means wanting it back, so scans keep it from now on.
+        conn.execute(queries.DELETE_TAG_MERGE, (tag,))
     return tag
 
 
@@ -83,12 +85,17 @@ def rename(conn: sqlite3.Connection, old: str, new: str) -> str:
     with conn:
         conn.execute(queries.INSERT_TAG, (target,))
         conn.execute(queries.UNBLOCK_TAG, (target,))
+        # Before the copy: a target still listed as merged would send its own copies elsewhere.
+        conn.execute(queries.DELETE_TAG_MERGE, (target,))
         conn.execute(queries.COPY_COLLECTION_TAG, (target, old))
         conn.execute(queries.COPY_MODEL_TAG, (target, old))
         conn.execute(queries.DELETE_COLLECTION_TAG_EVERYWHERE, (old,))
         conn.execute(queries.DELETE_MODEL_TAG_EVERYWHERE, (old,))
-        # Blocked, or the next scan would bring the old spelling straight back.
+        # Blocked, so the old spelling no longer shows as a tag, and remembered, so a scan that
+        # brings it in again writes the target instead (0019's trigger).
         conn.execute(queries.BLOCK_TAG, (old,))
+        conn.execute(queries.INSERT_TAG_MERGE, (old, target))
+        conn.execute(queries.REPOINT_TAG_MERGES, (target, old))
     log_layer("storage", 20, f"Tag {old} renamed to {target}")
     return target
 
@@ -256,7 +263,7 @@ def likely_duplicates(conn: sqlite3.Connection) -> dict[str, Any]:
             "uses": sum(uses[n] for n in names),
         })
     groups.sort(key=lambda g: (-g["uses"], g["signature"]))
-    return {"groups": groups, "set_aside": len(hidden)}
+    return {"groups": groups, "set_aside": len(hidden), "merged": merged_spellings(conn)}
 
 
 def merge(conn: sqlite3.Connection, keep: str, names: list[str]) -> dict[str, Any]:
@@ -301,4 +308,40 @@ def bring_back(conn: sqlite3.Connection) -> dict[str, Any]:
     result = {"restored": count}
     audit.record(conn, "tag_duplicates_restore", False, result)
     return result
+
+
+def merged_spellings(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    return [{"name": r[0], "merged_into": r[1], "merged_at": r[2]} for r in conn.execute(queries.SELECT_TAG_MERGES)]
+
+
+def unmerge(conn: sqlite3.Connection, name: str) -> dict[str, Any]:
+    """Makes a merged spelling a tag of its own again, for scans from now on.
+
+    Items merged earlier keep the tag they were given, because nothing records which ones they were.
+
+    Raises:
+        TagRefused: That spelling isn't merged.
+    """
+    row = conn.execute(queries.SELECT_TAG_MERGE, (name,)).fetchone()
+    if not row:
+        raise TagRefused(f"'{name}' isn't a merged spelling.")
+    create(conn, name)
+    result = {"tag": name, "was_merged_into": row[0]}
+    audit.record(conn, "tag_unmerge", False, result)
+    return result
+
+
+def apply_merges(conn: sqlite3.Connection) -> int:
+    """Gives anything still tagged with a merged spelling the kept tag. Returns how many tags moved.
+
+    0019's triggers swap each spelling as it's written, so this normally finds nothing. It runs after
+    every metadata ingestion anyway, as the safety net for anything written another way.
+    """
+    with conn:
+        for query in (queries.COPY_MERGED_COLLECTION_TAGS, queries.COPY_MERGED_MODEL_TAGS):
+            conn.execute(query)
+        moved = sum(conn.execute(query).rowcount for query in (queries.DELETE_MERGED_COLLECTION_TAGS, queries.DELETE_MERGED_MODEL_TAGS))
+    if moved:
+        log_layer("storage", 20, f"Tag merges: {moved} merged spellings swapped for their kept tags")
+    return moved
 

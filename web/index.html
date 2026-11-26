@@ -1401,7 +1401,8 @@
           <ul class="help-bullet-list">
             <li><strong>Adding a tag.</strong> Type in a tag box and existing tags appear under it: the exact tag first, then tags that start with what you typed, then the rest, each with how many items use it. Click one, or use the arrow keys and <code>Enter</code>, to add it. New tags are made on <code>Stashes &rarr; Tags</code>, and <code>Add a new tag</code> takes you there when nothing matches.</li>
             <li><strong>Likely duplicates.</strong> <code>Stashes &rarr; Tags &rarr; Likely Duplicates</code> groups tags that look like one tag spelled several ways, such as <code>fantasy</code> and <code>fantasty</code>. Plurals and tags differing only in punctuation or <code>&amp;</code> start ticked. One letter off can be another word, such as <code>battle</code> and <code>bottle</code>, so tick those yourself.</li>
-            <li><strong>Merging.</strong> <code>Merge</code> gives everything with the ticked tags the one you keep, and blocks the old spellings so a scan can't bring them back. It can't be undone. <code>Not duplicates</code> hides a group until a tag joins or leaves it.</li>
+            <li><strong>Merging.</strong> <code>Merge</code> gives everything with the ticked tags the one you keep, and the items can't be split back apart. The old spellings are remembered: when a scan brings one in again, the item gets the kept tag. A rename is remembered the same way. <code>Not duplicates</code> hides a group until a tag joins or leaves it.</li>
+            <li><strong>Merged spellings,</strong> above the groups, lists what each old spelling becomes. <code>Make It a Tag Again</code> stops merging a spelling from then on. After every metadata ingestion, a last step sweeps for any merged spelling left and the task log says how many it swapped.</li>
           </ul>
         </div>
       </article>

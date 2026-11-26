@@ -40,6 +40,7 @@ from desync_archival.services import (
     jobs,
     mmf_refusals,
     secret_store,
+    tags,
 )
 from desync_archival.services.analytics import run_startup_analytics
 from desync_archival.services.db import scoped_connection
@@ -555,6 +556,18 @@ class TaskManager:
         except Exception:
             logger.exception("Release rebuild failed after ingest")
             self._append_log(task_id, "Release rebuild failed. See the application log.")
+
+    def _apply_tag_merges(self, task_id: int, summary: dict[str, Any]) -> None:
+        """The owner asked for this after every ingestion, automatically. 0019's triggers already swap
+        each merged spelling as it's written, so this is the safety net, and the log line shows it ran."""
+        try:
+            with self._get_db() as conn:
+                moved = tags.apply_merges(conn)
+            summary["tag_merges_swapped"] = moved
+            self._append_log(task_id, f"Tag merges applied: {moved} merged spellings swapped for their kept tags.")
+        except sqlite3.Error:
+            logger.exception("Applying tag merges failed after ingest")
+            self._append_log(task_id, "Applying tag merges failed. See the application log.")
 
     def _close_row(self, task_id: int) -> None:
         """Cancel leaves closing the row to the worker, so one that returned without a result would look busy forever."""
@@ -1260,6 +1273,8 @@ class TaskManager:
             "tombstoned_count": tombstone_count,
         }
 
+        # Before the result is saved, so it carries the count. A stopped run saved models too.
+        self._apply_tag_merges(task_id, summary)
         if self._cancelled(task_id):
             self._append_log(task_id, f"Ingestion cancelled by user ({ingested_count} models saved before stop).")
             self._finalize_task(task_id, "cancelled", f"Ingestion cancelled ({ingested_count} saved)", summary, artifacts)

@@ -3398,6 +3398,8 @@ select, input[type="text"] { font-size: 0.9rem; }
 .tag-dupe-table th:nth-child(-n+2), .tag-dupe-table td:nth-child(-n+2) { width: 44px; text-align: center; }
 .tag-dupe-name { overflow-wrap: anywhere; }
 .tag-dupe-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.tag-merged { margin-bottom: 14px; }
+.tag-merged > summary { cursor: pointer; color: var(--text-muted); margin-bottom: 8px; }
 .tag-filter-box > .search-box { min-width: 0; max-width: none; }
 .preview-edit-added { margin-left: 8px; }
 #view-stashes { padding-top: 0; }

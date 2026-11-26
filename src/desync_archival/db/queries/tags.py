@@ -25,6 +25,25 @@ UPSERT_SETTING = """
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP;
 """
 SELECT_TAG = "SELECT id, blocked FROM tags WHERE name = ?;"
+DELETE_TAG_MERGE = "DELETE FROM tag_merges WHERE name = ?;"
+INSERT_TAG_MERGE = "INSERT INTO tag_merges (name, merged_into) VALUES (?, ?);"
+# Anything merged into the old spelling now follows it to the new one.
+REPOINT_TAG_MERGES = "UPDATE tag_merges SET merged_into = ? WHERE merged_into = ?;"
+SELECT_TAG_MERGES = "SELECT name, merged_into, merged_at FROM tag_merges ORDER BY merged_into, name;"
+SELECT_TAG_MERGE = "SELECT merged_into FROM tag_merges WHERE name = ?;"
+# The sweep after an ingestion. DISTINCT, because one item can carry two spellings of one tag.
+COPY_MERGED_COLLECTION_TAGS = """
+    INSERT INTO collection_tags (model_id, tag)
+    SELECT DISTINCT c.model_id, m.merged_into FROM collection_tags c JOIN tag_merges m ON m.name = c.tag
+    WHERE NOT EXISTS (SELECT 1 FROM collection_tags k WHERE k.model_id = c.model_id AND k.tag = m.merged_into);
+"""
+COPY_MERGED_MODEL_TAGS = """
+    INSERT INTO model_tags (model_id, tag)
+    SELECT DISTINCT t.model_id, m.merged_into FROM model_tags t JOIN tag_merges m ON m.name = t.tag
+    WHERE NOT EXISTS (SELECT 1 FROM model_tags k WHERE k.model_id = t.model_id AND k.tag = m.merged_into);
+"""
+DELETE_MERGED_COLLECTION_TAGS = "DELETE FROM collection_tags WHERE tag IN (SELECT name FROM tag_merges);"
+DELETE_MERGED_MODEL_TAGS = "DELETE FROM model_tags WHERE tag IN (SELECT name FROM tag_merges);"
 INSERT_TAG = "INSERT INTO tags (name) VALUES (?);"
 UNBLOCK_TAG = "UPDATE tags SET blocked = 0 WHERE name = ?;"
 BLOCK_TAG = "UPDATE tags SET blocked = 1 WHERE name = ?;"

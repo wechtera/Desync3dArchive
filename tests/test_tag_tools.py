@@ -1,13 +1,19 @@
 """Tag suggestions in best-match order, and the likely-duplicates list with Merge and Not duplicates."""
 
 import json
+import sqlite3
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from test_fix_first import TempCase
 
+from desync_archival import migrations
 from desync_archival.api import server
 from desync_archival.services import tags
 from desync_archival.services.db import get_db_connection
+from desync_archival.services.task_manager import TaskManager
 
 COLLECTIONS = 8
 
@@ -199,6 +205,166 @@ class DuplicateRouteTests(TagCase):
 
     def test_not_duplicates_then_bring_back(self):
         self.assertEqual(self.post({"action": "not_duplicates", "names": ["fantasy", "fantasty"]}).status_code, 200)
-        self.assertEqual(self.http.get("/api/tags/duplicates").json(), {"groups": [], "set_aside": 1})
+        self.assertEqual(self.http.get("/api/tags/duplicates").json(), {"groups": [], "set_aside": 1, "merged": []})
         self.assertEqual(self.post({"action": "bring_back_duplicates"}).status_code, 200)
         self.assertEqual(len(self.http.get("/api/tags/duplicates").json()["groups"]), 1)
+
+
+
+class MergeMemoryTests(TagCase):
+    """A merge is remembered, so a scan that brings a merged spelling back writes the kept tag (0019).
+    Before, the spelling was only blocked, and the model got neither."""
+
+    def setUp(self):
+        super().setUp()
+        self.tag("fantasy", 3)
+        self.tag("fantasty", 2)
+        tags.merge(self.conn, "fantasy", ["fantasty"])
+
+    def on(self, collection):
+        return sorted(r[0] for r in self.conn.execute("SELECT tag FROM collection_tags WHERE model_id = ?", (collection,)))
+
+    def scan(self, collection, name):
+        with self.conn:
+            self.conn.execute("INSERT INTO collection_tags (model_id, tag) VALUES (?, ?)", (collection, name))
+
+    def test_a_scan_bringing_a_merged_spelling_writes_the_kept_tag(self):
+        self.scan(6, "fantasty")
+        self.assertEqual(self.on(6), ["fantasy"])
+
+    def test_insert_or_ignore_is_swapped_too(self):
+        with self.conn:
+            self.conn.execute("INSERT OR IGNORE INTO collection_tags (model_id, tag) VALUES (6, 'fantasty')")
+        self.assertEqual(self.on(6), ["fantasy"])
+
+    def test_an_item_with_the_kept_tag_gets_no_second_copy(self):
+        self.scan(1, "fantasty")
+        self.assertEqual(self.on(1), ["fantasy"])
+
+    def test_model_tags_are_swapped_too(self):
+        with self.conn:
+            model = self.conn.execute("INSERT INTO models (name, state) VALUES ('Hero', 'resolved')").lastrowid
+            self.conn.execute("INSERT INTO model_tags (model_id, tag) VALUES (?, 'fantasty')", (model,))
+        self.assertEqual([r[0] for r in self.conn.execute("SELECT tag FROM model_tags WHERE model_id = ?", (model,))], ["fantasy"])
+
+    def test_a_kept_tag_taken_off_a_collection_stays_off(self):
+        with self.conn:
+            self.conn.execute("INSERT INTO removed_tags (collection_id, tag) VALUES (7, 'fantasy')")
+        self.scan(7, "fantasty")
+        self.assertEqual(self.on(7), [])
+
+    def test_merged_into_a_tag_deleted_later_is_dropped(self):
+        tags.delete(self.conn, "fantasy")
+        self.scan(6, "fantasty")
+        self.assertEqual(self.on(6), [])
+
+    def test_a_rename_is_remembered_too(self):
+        self.tag("undead")
+        tags.rename(self.conn, "undead", "Ghoulish")
+        self.scan(6, "undead")
+        self.assertEqual(self.on(6), ["ghoulish"])
+
+    def test_a_later_merge_of_the_kept_tag_carries_earlier_spellings_along(self):
+        self.tag("fantasy-genre")
+        tags.merge(self.conn, "fantasy-genre", ["fantasy"])
+        self.assertEqual({m["name"]: m["merged_into"] for m in tags.merged_spellings(self.conn)},
+                         {"fantasty": "fantasy-genre", "fantasy": "fantasy-genre"})
+        self.scan(6, "fantasty")
+        self.assertEqual(self.on(6), ["fantasy-genre"])
+
+    def test_merging_back_into_a_merged_spelling_makes_it_a_tag_again(self):
+        self.tag("fantasty-new")
+        tags.create(self.conn, "fantasty")
+        tags.merge(self.conn, "fantasty", ["fantasy"])
+        self.assertEqual([m["name"] for m in tags.merged_spellings(self.conn)], ["fantasy"])
+        self.scan(6, "fantasy")
+        self.assertEqual(self.on(6), ["fantasty"])
+
+    def test_creating_a_merged_spelling_keeps_it_from_then_on(self):
+        tags.create(self.conn, "fantasty")
+        self.scan(6, "fantasty")
+        self.assertEqual(self.on(6), ["fantasty"])
+        self.assertEqual(tags.merged_spellings(self.conn), [])
+
+    def test_unmerge(self):
+        self.assertEqual(tags.unmerge(self.conn, "fantasty"), {"tag": "fantasty", "was_merged_into": "fantasy"})
+        self.scan(6, "fantasty")
+        self.assertEqual(self.on(6), ["fantasty"])
+        self.assertEqual(self.on(1), ["fantasy"], "items merged earlier keep the kept tag")
+        row = self.conn.execute("SELECT detail FROM audit_log WHERE action = 'tag_unmerge'").fetchone()
+        self.assertEqual(json.loads(row[0])["tag"], "fantasty")
+        with self.assertRaisesRegex(tags.TagRefused, "isn't a merged spelling"):
+            tags.unmerge(self.conn, "fantasty")
+
+    def test_the_sweep_moves_anything_written_around_the_rule(self):
+        self.tag("presuported", 2)
+        self.tag("presupported", 1)
+        with self.conn:
+            self.conn.execute("INSERT INTO tag_merges (name, merged_into) VALUES ('presuported', 'presupported')")
+        self.assertEqual(tags.apply_merges(self.conn), 2)
+        self.assertEqual((self.on(1), self.on(2)), (["fantasy", "presupported"], ["fantasy", "presupported"]))
+        self.assertEqual(tags.apply_merges(self.conn), 0)
+
+    def test_the_merged_spellings_are_listed_for_the_tags_page(self):
+        body = self.client().get("/api/tags/duplicates").json()
+        self.assertEqual([(m["name"], m["merged_into"]) for m in body["merged"]], [("fantasty", "fantasy")])
+        self.assertEqual(self.client().post("/api/tags", json={"action": "unmerge", "name": "fantasty"}).status_code, 200)
+        self.assertEqual(self.client().get("/api/tags/duplicates").json()["merged"], [])
+
+
+class IngestionSweepTests(TagCase):
+    def test_every_metadata_ingestion_applies_the_merges_and_says_so(self):
+        manager = object.__new__(TaskManager)
+        manager.db_path = self.db
+        logged = []
+        summary = {}
+        with patch.object(TaskManager, "_append_log", lambda _self, _task, message: logged.append(message)), \
+                patch.object(tags, "apply_merges", return_value=3) as applied:
+            manager._apply_tag_merges(9, summary)
+        applied.assert_called_once()
+        self.assertEqual(summary["tag_merges_swapped"], 3)
+        self.assertEqual(logged, ["Tag merges applied: 3 merged spellings swapped for their kept tags."])
+
+    def test_the_ingestion_worker_calls_it_before_saving_the_result(self):
+        import inspect
+        source = inspect.getsource(TaskManager._async_ingest)
+        self.assertLess(source.index("self._apply_tag_merges(task_id, summary)"), source.index("self._finalize_task("))
+
+
+class MigrationSeedTests(TempCase):
+    """0019 starts the table from the merges and renames the audit log recorded."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.conn = sqlite3.connect(Path(self.temp.name) / "library.db")
+        self.addCleanup(self.conn.close)
+        for version, path in migrations.load_migrations():
+            if version <= 18:
+                migrations._apply_file(self.conn, version, path)
+        rows = [
+            ("tag_merge", "ok", {"kept": "dnd", "merged": ["d&d"]}),
+            ("tag_merge", "ok", {"kept": "pre-supported", "merged": ["presuported", "presupported"]}),
+            ("tag_rename", "ok", {"tag": "undead", "new_name": "Ghoulish Ones"}),
+            ("tag_merge", "ok", {"kept": "ghoulish-ones", "merged": ["undead-ish"]}),
+            ("tag_rename", "ok", {"tag": "ghoulish-ones", "new_name": "ghoul"}),
+            ("tag_merge", "failed", {"kept": "x", "merged": ["y"]}),
+            ("tag_merge", "ok", '{"kept": "cut", "merged": ["sho'),
+        ]
+        with self.conn:
+            for action, outcome, detail in rows:
+                self.conn.execute(
+                    "INSERT INTO audit_log (action, dry_run, outcome, detail) VALUES (?, 0, ?, ?)",
+                    (action, outcome, detail if isinstance(detail, str) else json.dumps(detail)),
+                )
+            self.conn.execute("INSERT INTO tags (name, blocked) VALUES ('presupported', 0)")
+        migrations._apply_file(self.conn, 19, migrations.load_migrations()[18][1])
+
+    def test_the_audit_log_seeds_the_table_with_chains_followed(self):
+        merged = dict(self.conn.execute("SELECT name, merged_into FROM tag_merges"))
+        self.assertEqual(merged, {
+            "d&d": "dnd", "presuported": "pre-supported", "undead": "ghoul", "undead-ish": "ghoul", "ghoulish-ones": "ghoul",
+        })
+
+    def test_a_spelling_that_is_a_tag_again_isnt_merged(self):
+        self.assertIsNone(self.conn.execute("SELECT 1 FROM tag_merges WHERE name = 'presupported'").fetchone())

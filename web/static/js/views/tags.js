@@ -8,7 +8,7 @@ import { fetchTagDuplicates, fetchTags, postTag } from '../api.js';
 import { showToast } from './settings.js';
 import { confirmAction, notifyError, promptText } from '../dialogs.js';
 import { attachTagSuggestions } from '../tag_suggest.js';
-import { plural } from '../utils.js';
+import { parseServerTime, plural } from '../utils.js';
 
 const SEARCH_DELAY_MS = 250;
 // About a screen of groups at a time. There were 681 on 2026-11-25.
@@ -111,7 +111,8 @@ async function mergeGroup(group) {
   const names = [...merge];
   const sure = await confirmAction(
     `Merge ${names.join(', ')} into ${keep}? Every model and collection with them gets ${keep} instead. `
-    + 'The old spellings are blocked, so a scan can\'t bring them back. This can\'t be undone.',
+    + `The old spellings are remembered, so a scan that brings one in again gives ${keep}. `
+    + 'The items can\'t be split back apart later.',
     { title: 'Merge tags', confirmLabel: `Merge ${plural(names.length, 'tag')}`, danger: true },
   );
   if (!sure) return;
@@ -122,6 +123,37 @@ async function mergeGroup(group) {
 function setAside(group) {
   choices.delete(group.signature);
   act({ action: 'not_duplicates', names: group.tags.map(t => t.name) }, 'Set aside. It comes back if a tag joins the group.');
+}
+
+async function unmerge(spelling) {
+  const sure = await confirmAction(
+    `Make ${spelling.name} a tag of its own again? Scans from now on keep it as ${spelling.name}. `
+    + `Items merged earlier keep ${spelling.merged_into}.`,
+    { title: 'Stop merging', confirmLabel: 'Make it a tag again' },
+  );
+  if (sure) act({ action: 'unmerge', name: spelling.name }, `${spelling.name} is a tag of its own again.`);
+}
+
+function drawMerged(merged) {
+  if (!merged.length) return '';
+  return html`
+    <details class="tag-merged" id="tag-merged">
+      <summary class="font-sm">Merged spellings (${merged.length.toLocaleString()}): a scan that brings one in gives the tag it was merged into</summary>
+      <table class="table-compact" id="tag-merged-table">
+        <thead><tr><th>Spelling</th><th>Becomes</th><th>Merged</th><th></th></tr></thead>
+        <tbody>
+          ${merged.map(m => html`
+            <tr>
+              <td class="tag-dupe-name">${m.name}</td>
+              <td class="tag-dupe-name">${m.merged_into}</td>
+              <td class="font-xs text-dim">${parseServerTime(m.merged_at)?.toLocaleString() || m.merged_at || ''}</td>
+              <td class="tag-actions"><button type="button" class="btn-pill font-xs tag-unmerge" @click=${() => unmerge(m)}>Make It a Tag Again</button></td>
+            </tr>
+          `)}
+        </tbody>
+      </table>
+    </details>
+  `;
 }
 
 function bringBack() {
@@ -166,8 +198,9 @@ function drawDuplicates(query) {
       ${plural(duplicates.groups.length, 'group')} of tags that look alike, ${plural(tagCount, 'tag')} in all.
       Plurals and tags that differ only in punctuation or <code>&amp;</code> start ticked. One letter off can be another word,
       such as <code>battle</code> and <code>bottle</code>, so tick those yourself. Merging gives everything tagged with the
-      ticked tags the one kept instead.
+      ticked tags the one kept instead, and remembers the old spellings for later scans.
     </p>
+    ${drawMerged(duplicates.merged || [])}
     ${duplicates.set_aside ? html`
       <p class="font-sm"><button type="button" class="link-btn" id="tag-dupes-bring-back" @click=${bringBack}>Show the ${plural(duplicates.set_aside, 'group')} set aside as not duplicates</button></p>
     ` : ''}

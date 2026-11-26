@@ -200,6 +200,7 @@ test.describe('the Tags page', () => {
       },
     ],
     set_aside: 2,
+    merged: [{ name: 'd&d', merged_into: 'dnd', merged_at: '2026-11-26 04:56:40' }],
   };
 
   async function openDuplicates(page) {
@@ -234,7 +235,9 @@ test.describe('the Tags page', () => {
     const merge = page.locator('.tag-dupe-group').first().locator('.tag-dupe-merge');
     await expect(merge).toHaveText('Merge 2 tags into fantasy');
     await merge.click();
-    expect(await answerQuestion(page, 'confirm')).toContain('into fantasy');
+    const question = await answerQuestion(page, 'confirm');
+    expect(question).toContain('into fantasy');
+    expect(question).toContain('remembered, so a scan that brings one in again gives fantasy');
     await expect.poll(() => posted).toEqual([{ action: 'merge', name: 'fantasy', names: ['fantasys', 'fantasty'] }]);
   });
 
@@ -252,6 +255,19 @@ test.describe('the Tags page', () => {
     await expect.poll(() => posted[0]).toEqual({ action: 'not_duplicates', names: ['soldier', 'solder', 'holder'] });
     await page.locator('#tag-dupes-bring-back').click();
     await expect.poll(() => posted[1]).toEqual({ action: 'bring_back_duplicates' });
+  });
+
+  test('merged spellings are listed, and one can be made a tag again', async ({ page }) => {
+    const posted = await openDuplicates(page);
+    await watchPopups(page, () => null);
+    const merged = page.locator('#tag-merged');
+    await expect(merged.locator('summary')).toContainText('Merged spellings (1)');
+    await merged.locator('summary').click();
+    await expect(merged.locator('tbody tr')).toContainText('d&d');
+    await expect(merged.locator('tbody tr')).toContainText('dnd');
+    await merged.locator('.tag-unmerge').click();
+    expect(await answerQuestion(page, 'confirm')).toContain('Items merged earlier keep dnd');
+    await expect.poll(() => posted).toEqual([{ action: 'unmerge', name: 'd&d' }]);
   });
 
   test('the search box finds a group by any of its tags', async ({ page }) => {
