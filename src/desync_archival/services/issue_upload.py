@@ -27,7 +27,7 @@ from desync_archival.services.downloader import (
     write_model_metadata_json,
 )
 from desync_archival.services.logger import log_layer
-from desync_archival.services.paths import distinct_filename, stored_filename
+from desync_archival.services.paths import distinct_filename, name_key, stored_filename
 
 COPY_CHUNK = 4 * 1024 * 1024
 # A browser saves a second download of one name as "name (1).ext". That's still the same file.
@@ -92,7 +92,7 @@ def _target(conn: sqlite3.Connection, root: Path, issue: sqlite3.Row) -> tuple[P
     if issue["vault_path"]:
         target = Path(issue["vault_path"])
     else:
-        taken = {row[0] for row in conn.execute(queries.SELECT_STORED_NAMES, (issue["model_id"], issue["file_id"]))}
+        taken = {name_key(row[0]) for row in conn.execute(queries.SELECT_STORED_NAMES, (issue["model_id"], issue["file_id"])) if row[0]}
         target = model_dir / "files" / distinct_filename(stored_filename(issue["filename"]), issue["file_id"], taken)
         if target.exists():
             raise IssueRefused(f"Something the catalog doesn't know is already at {target}. Run a Vault Reconcile first.", 409)

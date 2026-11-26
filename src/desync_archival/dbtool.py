@@ -4,8 +4,10 @@ import argparse
 import getpass
 import json
 import socket
+import sqlite3
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from desync_archival import backup, migrations, settings
@@ -16,6 +18,7 @@ from desync_archival.services import (
     catalog_levels,
     catalog_repair,
     data_bundle,
+    file_check,
     grouping_compare,
     grouping_export,
     login,
@@ -94,6 +97,21 @@ def repair_models(db_path: Path, apply: bool, confirm_production: bool) -> str:
         return f"backup written: {written}\n" + catalog_repair.describe(catalog_repair.repair(conn), applied=True)
     finally:
         conn.close()
+
+
+def check_files(db_path: Path, args: argparse.Namespace) -> str:
+    """Runs the read-only file check and writes its report. Safe beside a live app."""
+    shown = [0.0]
+
+    def progress(done: int, total: int) -> None:
+        # stderr, so the summary on stdout stays clean to paste.
+        if time.monotonic() - shown[0] >= 5 or done == total:
+            shown[0] = time.monotonic()
+            print(f"listed {done:,} of {total:,} folders", file=sys.stderr, flush=True)
+
+    result = file_check.check(db_path, include_library=not args.skip_library, progress=progress)
+    json_path, csv_path = file_check.write_report(result, args.out or settings.logs_dir())
+    return file_check.describe(result, json_path, csv_path)
 
 
 def grouping_export_file(db_path: Path, args: argparse.Namespace) -> str:
@@ -181,6 +199,9 @@ def main() -> int:
     compare.add_argument("--reference", type=Path, help="an answer, or folder of answers, taken as right, such as one a person fixed")
     compare.add_argument("--expect", type=Path, help="JSON of expected model counts by unit key or collection name")
     compare.add_argument("--out", type=Path, help="write the Markdown report here instead of printing it")
+    checker = commands.add_parser("check-files", help="check every stored file against the catalog; changes nothing")
+    checker.add_argument("--skip-library", action="store_true", help="check MMF downloads and imports only")
+    checker.add_argument("--out", type=Path, help="folder for the report; the app's logs folder by default")
     commands.add_parser("set-password")
     commands.add_parser("export-secrets")
     blank = commands.add_parser("blank-secrets")
@@ -262,6 +283,8 @@ def main() -> int:
             print(grouping_export_file(db_path, args))
         elif args.command == "grouping-compare":
             print(grouping_compare_answers(db_path, args))
+        elif args.command == "check-files":
+            print(check_files(db_path, args))
         elif args.command == "import":
             if settings.is_production() and not args.confirm_production:
                 raise migrations.MigrationError("Refusing to import in production without --confirm-production")
@@ -272,7 +295,8 @@ def main() -> int:
             counts = backup.restore(args.backup_file.resolve(), args.target.resolve())
             print(f"restored {sum(counts.values())} rows to {args.target}")
     except (backup.BackupError, data_bundle.BundleError, migrations.MigrationError, settings.SettingsError,
-            grouping_export.ExportRefused, grouping_compare.CompareRefused, OSError, json.JSONDecodeError) as e:
+            grouping_export.ExportRefused, grouping_compare.CompareRefused, file_check.CheckRefused, sqlite3.Error,
+            OSError, json.JSONDecodeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     return 0

@@ -40,6 +40,7 @@ from desync_archival.services.logger import job_logged, log_layer, logger
 from desync_archival.services.mmf_refusals import MmfRefused, QueueHeld
 from desync_archival.services.paths import (
     distinct_filename,
+    name_key,
     sanitize_segment,
     stored_filename,
 )
@@ -738,7 +739,7 @@ class DownloadManager:
         fetching = {f["file_id"] for f in files}
         with self._get_db() as conn:
             rows = conn.execute(queries.SELECT_STORED_NAMES_BY_MODEL, (model_id,)).fetchall()
-        return {row["cleaned_filename"].casefold() for row in rows if row["cleaned_filename"] and row["file_id"] not in fetching}
+        return {name_key(row["cleaned_filename"]) for row in rows if row["cleaned_filename"] and row["file_id"] not in fetching}
 
     def _show_progress(self, worker_id: int, **values: Any) -> None:
         with self._lock:

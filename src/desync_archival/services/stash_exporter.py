@@ -28,6 +28,8 @@ from desync_archival.services.logger import log_layer
 from desync_archival.services.paths import (
     MODEL_EXTENSIONS,
     is_supported,
+    safe_name,
+    safe_relative_paths,
     sanitize_folder_name,
     sweep_leftovers,
 )
@@ -340,6 +342,8 @@ class StashExporter:
         # The peeker drops format folders from submodels, so Supported/Head.stl and Unsupported/Head.stl
         # can share one, and each needs its own place here.
         placed = external.export_paths([m["internal_path"] for m in targets])
+        # Safe names can make two members one, as `a:b.stl` beside `a_b.stl` do, so they're numbered apart.
+        placed = dict(zip(placed, safe_relative_paths(list(placed.values()))))
         bytes_count = self._extract_members(archive_path, targets, placed, scratch_dir, submodel_dir)
         extracted_files = [placed[m["internal_path"]] for m in targets]
 
@@ -391,7 +395,7 @@ class StashExporter:
 
         if not external.is_safe_member(m_row["internal_path"]):
             raise external.ExtractionRefused(f"Unsafe member path: {m_row['internal_path']!r}")
-        dest_file = free_path(target_dir / m_row["filename"])
+        dest_file = free_path(target_dir / safe_name(m_row["filename"]))
         sz = self._surgical_extract_single_member(
             archive_path, m_row["internal_path"], scratch_dir, dest_file, m_row["size_bytes"] or 0,
         )
@@ -437,7 +441,7 @@ class StashExporter:
             extracted_files.extend(files)
             bytes_count += b_count
         else:
-            dest_file = model_dir / src_path.name
+            dest_file = model_dir / safe_name(src_path.name)
             sz = self._copy_file_via_scratch(src_path, dest_file, scratch_dir)
             extracted_files.append(dest_file.name)
             bytes_count += sz
@@ -481,7 +485,7 @@ class StashExporter:
                 all_extracted.extend(files)
                 total_bytes += b_count
             else:
-                dest_file = model_dir / src_path.name
+                dest_file = model_dir / safe_name(src_path.name)
                 sz = self._copy_file_via_scratch(src_path, dest_file, scratch_dir)
                 all_extracted.append(dest_file.name)
                 total_bytes += sz
@@ -595,14 +599,15 @@ class StashExporter:
                     if filter_mode == "unsupported" and is_supp:
                         continue
 
-                    clean_name = Path(name).name
+                    # The slicer folder can be on Windows, where a name from inside an archive may not exist.
+                    clean_name = safe_name(Path(name).name)
                     temp_scratch = scratch_dir / f"unpack_{uuid.uuid4().hex[:8]}_{clean_name}"
                     with zf.open(info, "r") as src:
                         external.copy_limited(src, temp_scratch, external.member_limit(scratch_dir))
 
                     out_file = dest_dir / clean_name
                     if out_file.exists():
-                        out_file = free_path(dest_dir / f"{Path(name).parent.name}_{clean_name}")
+                        out_file = free_path(dest_dir / safe_name(f"{Path(name).parent.name}_{clean_name}"))
 
                     sz = temp_scratch.stat().st_size
                     shutil.move(str(temp_scratch), str(out_file))
@@ -622,9 +627,9 @@ class StashExporter:
                     if filter_mode == "unsupported" and is_supp:
                         continue
 
-                    out_file = dest_dir / item.name
+                    out_file = dest_dir / safe_name(item.name)
                     if out_file.exists():
-                        out_file = free_path(dest_dir / f"{item.parent.name}_{item.name}")
+                        out_file = free_path(dest_dir / safe_name(f"{item.parent.name}_{item.name}"))
                     sz = item.stat().st_size
                     shutil.move(str(item), str(out_file))
                     extracted_names.append(out_file.name)

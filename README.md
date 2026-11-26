@@ -129,6 +129,15 @@ Either way no issue is filed, and the job goes back to the queue in its place. A
 
 A ZIP whose compression Python can't read, such as Deflate64, is kept with a note in the job's attempts, instead of failing as damaged.
 
+**File names** are saved so Windows, Linux and macOS can all open them. Downloads, uploads in Download Issues, imports and stash exports follow one rule:
+- `< > : " / \ | ? *` and control characters become `_`;
+- leading spaces and trailing dots and spaces are dropped;
+- a Windows device name such as `CON` or `COM1` gets a `_`;
+- an accent is always stored in one spelling;
+- a name stops at 200 bytes and keeps its extension.
+
+Letters in any language, spaces, brackets and other punctuation stay. Two names that differ only in capitals or accent spelling count as the same, so the second is numbered. The catalog keeps the original name beside the saved one. Linked libraries keep their own names, and nothing already stored is renamed.
+
 ### Grouping with an LLM
 
 **Manage / Retrieve / Reconcile Assets > LLM Grouping** lets an LLM such as Claude or ChatGPT do the grouping Archive Review asks of you. It sees file names and sizes only, never the files.
@@ -151,9 +160,21 @@ After upgrading to 1.0.1, run **Preview New Folders** once on each linked librar
 
 **Manage / Retrieve / Reconcile Assets > Vault Reconcile > Vault Audit** checks every collection's files on the NAS against the catalog. A finding that isn't a real problem can be set aside with **Dismiss**, and **Dismissed findings** lists them with **Restore**. A dismissed finding stays hidden until an audit reports it differently. The line above the results says when they were saved by another version of the app; run the audit again for current results.
 
+### Checking stored files
+
+To check that every file the catalog points to is where it says, run this from Terminal. It isn't in the web app:
+
+```bash
+scripts/production.sh python -m desync_archival.dbtool check-files
+```
+
+It changes nothing. It reads the catalog and lists each folder on the NAS once, so it can run while the app does. For every stored file it checks that the file is there, at its stored size, under exactly its stored name. A Mac opens `a.stl` when asked for `A.stl`, and matches both spellings of an accent, but Linux doesn't. So names are compared with each folder's listing, not with `exists()`. It also reports names in the vault that break the naming rule, files in a vault folder the catalog doesn't know, and catalog records that disagree with each other. A share or library that's offline is skipped, not reported missing. Anything found is looked at a second time before it's reported, in case the app moved a file while the check ran.
+
+The summary prints in Terminal. The full report goes to the logs folder as `file-check-<date>-<time>.json` and `.csv`, and the last lines say where. `--skip-library` checks MMF downloads and imports only, and `--out FOLDER` writes the report elsewhere.
+
 ### Importing files
 
-Import File, under Manage / Retrieve / Reconcile Assets > External Vault, takes any mix of archives, loose files and folders. Everything is copied to `ad-hoc/` at the vault root, a fixed location apart from the creator folders. A folder becomes one collection and a file its own, and repeats are skipped by hash. Archives are peeked and wait in Archive Review. The picker can only open folders listed in `DESYNC_ALLOWED_ROOTS`.
+Import File, under Manage / Retrieve / Reconcile Assets > External Vault, takes any mix of archives, loose files and folders. Everything is copied to `ad-hoc/` at the vault root, a fixed location apart from the creator folders. A folder becomes one collection and a file its own, and repeats are skipped by hash. Archives are peeked and wait in Archive Review. The picker can only open folders listed in `DESYNC_ALLOWED_ROOTS`. Every folder and file name is saved under the naming rule described under Downloading from MyMiniFactory, and the catalog keeps each file's original name.
 
 ### Duplicates
 
@@ -199,6 +220,7 @@ uv run python -m desync_archival.dbtool status   # schema version
 uv run python -m desync_archival.dbtool migrate  # back up, migrate a copy, check it, swap it in
 uv run python -m desync_archival.dbtool backup   # write a verified backup to DESYNC_BACKUP_DIR
 uv run python -m desync_archival.dbtool repair-models   # report catalog fixes on a copy; --apply makes them
+uv run python -m desync_archival.dbtool check-files   # check every stored file against the catalog; changes nothing
 uv run python -m desync_archival.dbtool restore BACKUP_FILE NEW_PATH   # restore to a new path
 uv run python -m desync_archival.dbtool export-secrets   # copy secrets from the database to the secrets file
 uv run python scripts/cutover.py --help   # staged migration rehearsal and rollback

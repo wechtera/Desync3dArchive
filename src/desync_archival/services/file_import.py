@@ -26,7 +26,11 @@ from desync_archival.services.external_indexer import (
     SUPPORTED_FILE_EXTENSIONS,
 )
 from desync_archival.services.logger import log_layer
-from desync_archival.services.paths import IMPORT_FOLDER, sweep_leftovers
+from desync_archival.services.paths import (
+    IMPORT_FOLDER,
+    safe_relative_paths,
+    sweep_leftovers,
+)
 
 INCOMING_FOLDER = ".incoming"
 PDF = ".pdf"
@@ -168,6 +172,11 @@ def _import_group(
     # left there could never be found.
     incoming = root / INCOMING_FOLDER / uuid.uuid4().hex
     incoming.mkdir(parents=True)
+    # A Mac or Linux folder can hold names Windows refuses, and `Big/` beside `big/` from Linux would
+    # be one folder on the NAS, with the second copy landing on the first.
+    safe_paths = safe_relative_paths([rel_path for _, rel_path in files])
+    originals = {safe: source.name for (source, _), safe in zip(files, safe_paths)}
+    files = [(source, safe) for (source, _), safe in zip(files, safe_paths)]
     try:
         fresh, repeats = _copy_new_files(conn, incoming, files, progress)
         if not fresh:
@@ -192,7 +201,7 @@ def _import_group(
                     collection_id, target.name, size, f"import/{folder.name}/{rel_path}",
                 )).lastrowid or 0)
                 conn.execute(queries.INSERT_DOWNLOADED_FILE, (
-                    file_id, collection_id, target.name, target.name, f"files/{target.name}", size, size,
+                    file_id, collection_id, originals[rel_path], target.name, f"files/{target.name}", size, size,
                     target.suffix.lower(), str(target), digest,
                 ))
                 if target.suffix.lower() in ARCHIVE_EXTENSIONS:
