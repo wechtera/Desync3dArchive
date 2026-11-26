@@ -20,6 +20,8 @@ const TICKED_REASONS = new Set(['plural', 'same letters']);
 let searchTimer = null;
 let mode = 'all';
 let duplicates = null;
+let checkedAt = null;
+let checking = false;
 let groupsShown = GROUPS_PER_PAGE;
 const choices = new Map();
 
@@ -66,7 +68,27 @@ function search(event) {
 function showMode(next) {
   mode = next;
   groupsShown = GROUPS_PER_PAGE;
+  // Opening the view always looks again, so it never shows an answer from before an ingestion.
+  if (next === 'duplicates') duplicates = null;
   loadTagsPage();
+}
+
+// The owner asked for a way to look again on demand. The groups are worked out from today's tags
+// each time, so this is only a fresh request; ticks on a group that hasn't changed are kept.
+async function checkAgain() {
+  checking = true;
+  // The groups already shown stay while it looks, with the button saying so.
+  await loadTagsPage();
+  try {
+    duplicates = await fetchTagDuplicates();
+    checkedAt = new Date();
+    showToast(`Checked again: ${plural(duplicates.groups.length, 'group')} of likely duplicates.`);
+  } catch (err) {
+    notifyError(`Couldn't check again: ${err.message}`);
+  } finally {
+    checking = false;
+  }
+  await loadTagsPage();
 }
 
 function linkBetween(group, a, b) {
@@ -145,7 +167,7 @@ function drawMerged(merged) {
           ${merged.map(m => html`
             <tr>
               <td class="tag-dupe-name">${m.name}</td>
-              <td class="tag-dupe-name">${m.merged_into}</td>
+              <td class="tag-dupe-name">${openTag(m.merged_into)}</td>
               <td class="font-xs text-dim">${parseServerTime(m.merged_at)?.toLocaleString() || m.merged_at || ''}</td>
               <td class="tag-actions"><button type="button" class="btn-pill font-xs tag-unmerge" @click=${() => unmerge(m)}>Make It a Tag Again</button></td>
             </tr>
@@ -160,6 +182,11 @@ function bringBack() {
   act({ action: 'bring_back_duplicates' }, 'Every group set aside is listed again.');
 }
 
+// To see what a tag is on before deciding. The filter counts a model's collections' tags too, and the
+// group's ticks are kept for when you come back.
+const openTag = (name) => html`<button type="button" class="link-btn tag-open-page" data-tip=${`Show the models and collections tagged ${name}`}
+  @click=${() => actions.showTag(name)}>${name}</button>`;
+
 function drawGroup(group, index) {
   const choice = choiceFor(group);
   return html`
@@ -171,7 +198,7 @@ function drawGroup(group, index) {
             <tr>
               <td><input type="radio" name=${`tag-keep-${index}`} aria-label=${`Keep ${t.name}`} .checked=${t.name === choice.keep} @change=${() => setKeep(group, t.name)}></td>
               <td><input type="checkbox" aria-label=${`Merge ${t.name}`} .checked=${choice.merge.has(t.name)} ?disabled=${t.name === choice.keep} @change=${(e) => setMerge(group, t.name, e.target.checked)}></td>
-              <td class="tag-dupe-name">${t.name}</td>
+              <td class="tag-dupe-name">${openTag(t.name)}</td>
               <td class="font-mono font-xs">${t.uses.toLocaleString()}</td>
               <td class="text-dim font-xs">${reasonFor(group, choice.keep, t.name)}</td>
             </tr>
@@ -194,6 +221,13 @@ function drawDuplicates(query) {
   const shown = groups.slice(0, groupsShown);
   const tagCount = duplicates.groups.reduce((sum, g) => sum + g.tags.length, 0);
   return html`
+    <div class="tag-dupes-check">
+      <button type="button" class="btn-pill font-xs" id="tag-dupes-check" ?disabled=${checking} @click=${checkAgain}
+        data-tip="Looks for likely duplicates again among today's tags, such as ones an ingestion added since this page opened. Merging or setting a group aside looks again by itself.">
+        ${checking ? 'Checking...' : 'Check Again'}
+      </button>
+      <span class="text-dim font-xs" id="tag-dupes-checked">${checkedAt ? `Checked ${checkedAt.toLocaleString()}` : ''}</span>
+    </div>
     <p class="text-dim font-sm" id="tag-dupes-summary">
       ${plural(duplicates.groups.length, 'group')} of tags that look alike, ${plural(tagCount, 'tag')} in all.
       Plurals and tags that differ only in punctuation or <code>&amp;</code> start ticked. One letter off can be another word,
@@ -241,7 +275,10 @@ export async function loadTagsPage(query = document.getElementById('tag-search')
   if (!page) return;
   try {
     const listing = mode === 'all' ? await fetchTags(query) : null;
-    if (mode === 'duplicates' && !duplicates) duplicates = await fetchTagDuplicates();
+    if (mode === 'duplicates' && !duplicates) {
+      duplicates = await fetchTagDuplicates();
+      checkedAt = new Date();
+    }
     const total = listing?.total;
     render(html`
       <div class="settings-panel">

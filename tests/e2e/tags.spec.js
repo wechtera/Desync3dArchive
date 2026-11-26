@@ -270,6 +270,54 @@ test.describe('the Tags page', () => {
     await expect.poll(() => posted).toEqual([{ action: 'unmerge', name: 'd&d' }]);
   });
 
+  test('clicking a tag in a group shows what has it, and the ticks wait for the way back', async ({ page }) => {
+    await openDuplicates(page);
+    const browsed = [];
+    await page.route('**/api/catalog-models?*', (route) => {
+      browsed.push(new URL(route.request().url()).searchParams.get('tag'));
+      return route.fulfill({ json: { models: [], total: 0, page: 1, page_size: 48 } });
+    });
+    await row(page, 0, 'fantasty').getByRole('checkbox').check();
+    await row(page, 0, 'fantasty').locator('.tag-open-page').click();
+    await expect(page.locator('#view-browse')).toBeVisible();
+    await expect(page.locator('#browse-tag-filter')).toContainText('fantasty');
+    await expect.poll(() => browsed.at(-1)).toBe('fantasty');
+    await page.locator('#nav-tab-stashes').click();
+    await page.locator('#stash-tab-tags').click();
+    await expect(row(page, 0, 'fantasty').getByRole('checkbox')).toBeChecked();
+  });
+
+  test('Check Again looks afresh, and so does opening the view', async ({ page }) => {
+    let asked = 0;
+    let answer = GROUPS;
+    await mockTags(page);
+    await page.route('**/api/tags/duplicates', (route) => {
+      asked += 1;
+      return route.fulfill({ json: answer });
+    });
+    await page.route('**/api/tags', (route) => route.fulfill({ json: { success: true } }));
+    await page.goto('/');
+    await page.evaluate(async () => (await import('/static/js/actions.js')).actions.openNewTag(''));
+    await page.locator('#tags-mode-duplicates').click();
+    await expect(page.locator('.tag-dupe-group')).toHaveCount(2);
+    await expect(page.locator('#tag-dupes-checked')).toContainText('Checked');
+    expect(asked).toBe(1);
+
+    // As if an ingestion added tags since the page opened.
+    answer = { ...GROUPS, groups: [...GROUPS.groups, {
+      signature: 'dragon\ndravon', uses: 593, tags: [{ name: 'dragon', uses: 591 }, { name: 'dravon', uses: 2 }],
+      links: [{ a: 'dragon', b: 'dravon', reason: 'one letter off' }],
+    }] };
+    await page.locator('#tag-dupes-check').click();
+    await expect(page.locator('.tag-dupe-group')).toHaveCount(3);
+    await expect(page.locator('.app-toast-text').last()).toContainText('Checked again: 3 groups');
+    expect(asked).toBe(2);
+
+    await page.locator('#tags-mode-all').click();
+    await page.locator('#tags-mode-duplicates').click();
+    await expect.poll(() => asked).toBe(3);
+  });
+
   test('the search box finds a group by any of its tags', async ({ page }) => {
     await openDuplicates(page);
     await page.locator('#tag-search').fill('hold');

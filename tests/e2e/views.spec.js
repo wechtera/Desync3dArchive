@@ -616,8 +616,11 @@ test.describe('settings', () => {
     await expect(tip).toContainText('never added');
     const term = await page.locator('#library-preview-summary .tip-term', { hasText: 'overlapping' }).boundingBox();
     const bubble = await tip.boundingBox();
-    expect(bubble.y).toBeGreaterThan(term.y + term.height);
+    // Below the term, or above it when the page has scrolled it near the bottom. Never over it, never off screen.
+    expect(bubble.y >= term.y + term.height || bubble.y + bubble.height <= term.y).toBe(true);
+    expect(bubble.x).toBeGreaterThanOrEqual(0);
     expect(bubble.x + bubble.width).toBeLessThanOrEqual(page.viewportSize().width);
+    expect(bubble.y + bubble.height).toBeLessThanOrEqual(page.viewportSize().height);
 
     await page.locator('#library-preview-table th .tip-term', { hasText: 'Add' }).focus();
     await expect(tip).toContainText('skips unticked ones for good');

@@ -3399,6 +3399,7 @@ select, input[type="text"] { font-size: 0.9rem; }
 .tag-dupe-name { overflow-wrap: anywhere; }
 .tag-dupe-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .tag-merged { margin-bottom: 14px; }
+.tag-dupes-check { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
 .tag-merged > summary { cursor: pointer; color: var(--text-muted); margin-bottom: 8px; }
 .tag-filter-box > .search-box { min-width: 0; max-width: none; }
 .preview-edit-added { margin-left: 8px; }
