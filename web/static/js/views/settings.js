@@ -5,7 +5,7 @@
  */
 
 import { actions, registerActions } from '../actions.js';
-import { formatBytes, parseServerTime, plural } from '../utils.js';
+import { formatBytes, libraryFigures, parseServerTime, plural } from '../utils.js';
 import { appendToBody, html, imageFallback, nothing, render, safeUrl, stopPropagation } from '../template.js';
 import {
   apiFetch,
@@ -523,7 +523,7 @@ export async function loadLibraryUsage() {
     const { libraries = [] } = await fetchExternalLibraries();
     render(libraries.length ? html`
       <table class="table-compact">
-        <thead><tr><th>Name</th><th>Storage Path</th><th>Disk Footprint</th><th>Models</th><th>Total Files</th><th>Last Scanned</th></tr></thead>
+        <thead><tr><th>Name</th><th>Storage Path</th><th>Disk Footprint</th><th>Models</th><th>Total Files</th><th>Figures From</th></tr></thead>
         <tbody>
           ${libraries.map(lib => html`
             <tr>
@@ -532,7 +532,7 @@ export async function loadLibraryUsage() {
               <td class="font-mono">${lib.disk_formatted || '0 B'}</td>
               <td class="font-mono">${(lib.total_models || 0).toLocaleString()}</td>
               <td class="font-mono">${(lib.total_files || 0).toLocaleString()}</td>
-              <td class="font-sm">${lib.last_scanned_at ? parseServerTime(lib.last_scanned_at)?.toLocaleString() || '-' : 'Never Scanned'}</td>
+              <td class="font-sm library-figures">${libraryFigures(lib)}</td>
             </tr>
           `)}
         </tbody>

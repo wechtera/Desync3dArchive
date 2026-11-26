@@ -14,6 +14,8 @@
           "disk_bytes": 910704297497,
           "disk_formatted": "848.16 GB",
           "exists": false,
+          "figures_at": null,
+          "figures_by": null,
           "id": 1,
           "last_scanned_at": null,
           "name": "Loot Studios",

@@ -9,8 +9,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from db_helper import create_database
+from fastapi.testclient import TestClient
 
+from desync_archival.api import server
 from desync_archival.services import external_indexer, image_worker, inactive_log, paths
+from desync_archival.services.db import get_db_connection
 from desync_archival.services.external_indexer import (
     ExternalLibraryIndexer,
     ScanReadError,
@@ -314,6 +317,31 @@ class InventoryTests(ScanCase):
         self.assertIsNone(self.rows("SELECT last_scanned_at FROM external_libraries")[0][0])
         self.scan_everything()
         self.assertIsNotNone(self.rows("SELECT last_scanned_at FROM external_libraries")[0][0])
+
+    def listed(self):
+        app = server.create_app(manage_workers=False)
+        app.state.open_database = lambda: get_db_connection(self.db, shared=True)
+        (library,) = TestClient(app, base_url="http://localhost").get("/api/settings/libraries").json()["libraries"]
+        return library["figures_at"], library["figures_by"], library["last_scanned_at"]
+
+    def test_the_figures_say_which_run_refreshed_them(self):
+        """The owner saw 703 GB and 36,434 files beside Never Scanned: Add refreshed the totals, and only
+        a full rescan records a scan time."""
+        self.indexer.preview_library(1)
+        self.assertEqual(self.listed(), (None, None, None))
+        conn = self.connect()
+        self.indexer.approve_candidates(conn, 1, [])
+        conn.close()
+        self.indexer.add_approved(1)
+        figures_at, figures_by, scanned = self.listed()
+        self.assertEqual((figures_by, scanned), ("add", None))
+        self.assertIsNotNone(figures_at)
+        self.indexer.rescan_known(1)
+        figures_at, figures_by, scanned = self.listed()
+        self.assertEqual(figures_by, "full")
+        self.assertIsNotNone(scanned)
+        self.indexer.preview_library(1)
+        self.assertEqual(self.listed()[1], "full", "a preview changes nothing, so it isn't where the figures came from")
 
     def test_storage_is_never_changed(self):
         before = {str(p): p.stat().st_mtime_ns for p in self.root.rglob("*")}

@@ -8,6 +8,13 @@ import { html } from './template.js';
  * Parses a time from the server. SQLite's CURRENT_TIMESTAMP gives UTC with a space and no zone.
  * Python's isoformat() gives local time with a T, which the browser already reads as local.
  */
+/** When a library's size and counts were last refreshed, and by which kind of run. */
+export function libraryFigures(lib) {
+  if (!lib.figures_at) return 'Never scanned';
+  const when = parseServerTime(lib.figures_at)?.toLocaleString() || lib.figures_at;
+  return `${when}, ${lib.figures_by === 'full' ? 'by a full rescan' : 'when folders were added'}`;
+}
+
 export function parseServerTime(val) {
   if (!val) return null;
   const text = String(val);

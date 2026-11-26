@@ -89,7 +89,7 @@ Linked libraries such as Loot Studios are read in place and never changed. In **
 - **Approve and Add All** adds everything still proposed. An unticked release is skipped for good.
 - **Full Rescan** checks known models against storage. It never adds new folders.
 
-Images and archive peeks then run in the background, with pause and resume. **Settings > Inactive** lists missing folders, unlinked models, unavailable models and failed renders. **Settings > Disk Usage** shows each library's disk figures from its last scan, below the vault's folders, and marks a library that's offline.
+Images and archive peeks then run in the background, with pause and resume. **Settings > Inactive** lists missing folders, unlinked models, unavailable models and failed renders. **Settings > Disk Usage** shows each library's disk figures below the vault's folders, with when they were last refreshed and whether by adding folders or a full rescan, and marks a library that's offline. Only a full rescan counts as the library's last scan.
 
 After upgrading, fill the model levels from stored peeks once. It backs up first and can run again safely:
 

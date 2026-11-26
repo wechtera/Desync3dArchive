@@ -10,12 +10,20 @@ INSERT_APP_SETTINGS = """
                 ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP;
             """
 
+# figures_at: every Add and Full Rescan run refreshes the totals as it closes, even a stopped one, while
+# last_scanned_at is set by a full rescan alone. Preview changes nothing, so it doesn't count.
 SELECT_EXTERNAL_LIBRARIES_BY_IS_ACTIVE = """
-        SELECT id, name, path, default_creator, disk_bytes, total_models,
-               total_files, last_scanned_at, created_at
-        FROM external_libraries
-        WHERE is_active = 1
-        ORDER BY id ASC;
+        SELECT l.id, l.name, l.path, l.default_creator, l.disk_bytes, l.total_models,
+               l.total_files, l.last_scanned_at, l.created_at,
+               r.finished_at AS figures_at, r.mode AS figures_by
+        FROM external_libraries l
+        LEFT JOIN library_scan_runs r ON r.id = (
+            SELECT id FROM library_scan_runs
+            WHERE library_id = l.id AND mode IN ('add', 'full') AND finished_at IS NOT NULL
+            ORDER BY finished_at DESC, id DESC LIMIT 1
+        )
+        WHERE l.is_active = 1
+        ORDER BY l.id ASC;
     """
 
 UPDATE_EXTERNAL_LIBRARIES_NAME_BY_PATH = """

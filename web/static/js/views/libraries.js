@@ -4,7 +4,7 @@
  */
 
 import { actions, registerActions } from '../actions.js';
-import { parseServerTime } from '../utils.js';
+import { libraryFigures, parseServerTime } from '../utils.js';
 import { html, nothing, render } from '../template.js';
 import {
   fetchExternalLibraries,
@@ -79,7 +79,8 @@ function libraryCard(lib) {
           <span>${lib.disk_formatted || '0 B'}</span>
           <span>${(lib.total_models || 0).toLocaleString()} models</span>
           <span>${(lib.total_files || 0).toLocaleString()} files</span>
-          <span>${lastScan ? `Last scanned ${lastScan}` : 'Never scanned'}</span>
+          <span class="library-figures">${lib.figures_at ? `Figures from ${libraryFigures(lib)}` : 'Never scanned'}</span>
+          <span class="library-full-rescan">${lastScan ? `Last full rescan ${lastScan}` : 'No full rescan yet'}</span>
         </div>
       </div>
     </section>

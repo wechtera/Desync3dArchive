@@ -125,6 +125,8 @@ def handle_post_external_library(
             "total_files": 0,
             "total_models": 0,
             "last_scanned_at": None,
+            "figures_at": None,
+            "figures_by": None,
         },
         "task_id": started.get("task_id"),
         "message": f"Registered in-place library '{name}'. " + (

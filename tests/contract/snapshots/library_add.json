@@ -15,6 +15,8 @@
         "default_creator": "Contract",
         "disk_bytes": 0,
         "disk_formatted": "Calculating...",
+        "figures_at": null,
+        "figures_by": null,
         "id": 3,
         "last_scanned_at": null,
         "name": "Contract Library",

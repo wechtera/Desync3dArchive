@@ -584,7 +584,7 @@ test.describe('settings', () => {
     await expect(page.locator('#critical-directories-table-container')).toContainText('10 B');
     await expect(page.getByText(HOSTILE).first()).toBeVisible();
     await expect(page.locator('body img[src="x"]')).toHaveCount(0);
-    await expect(page.locator('#library-usage-table')).toContainText('Never Scanned');
+    await expect(page.locator('#library-usage-table')).toContainText('Never scanned');
     await expect(page.locator('#library-usage-table .library-offline')).toHaveText('Offline');
   });
 
@@ -1180,6 +1180,19 @@ test.describe('settings', () => {
     await expect(page.locator('#sub-dl-grouping')).toBeVisible();
     await expect(page.locator('#sub-dl-libraries')).toBeHidden();
     await expect(page.locator('#minor-external')).toBeHidden();
+  });
+
+  test('library figures say when and how they were refreshed, not Never Scanned', async ({ page }) => {
+    const added = { id: 1, name: 'Loot Studios', path: '/Volumes/STL/Loot Studios', exists: true, disk_formatted: '703.84 GB', total_models: 2469, total_files: 36434, last_scanned_at: null, figures_at: '2026-10-31 21:33:00', figures_by: 'add' };
+    await mock(page, '/api/settings/libraries', { libraries: [added], total: 1 });
+    await page.goto('/#settings');
+    await expect(page.locator('#library-usage-panel thead')).toContainText('Figures From');
+    await expect(page.locator('#library-usage-table .library-figures')).toContainText('when folders were added');
+    await expect(page.locator('#library-usage-table')).not.toContainText('Never');
+    await page.goto('/#downloads');
+    await page.locator('#group-external').click();
+    await expect(page.locator('#external-libraries-panel .library-figures')).toContainText('Figures from');
+    await expect(page.locator('#external-libraries-panel .library-full-rescan')).toHaveText('No full rescan yet');
   });
 
   test('settings shows library disk figures under Disk Usage, below the vault\'s, but no library actions', async ({ page }) => {
