@@ -3946,3 +3946,6 @@ button.duplicate-delete:disabled { opacity: 0.45; cursor: not-allowed; filter: g
 .pick-other { max-width: 180px; }
 .grouping-units .status-badge { white-space: nowrap; }
 .review-suggestion-reasons { margin: 0; padding-left: 18px; }
+
+/* A library on a share that is off. Its figures are still the last scan's. */
+.library-offline { margin-left: 6px; background: var(--status-warn-bg); color: var(--status-warn-fg); }

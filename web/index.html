@@ -719,7 +719,6 @@
   <div id="view-settings" style="display:none;">
     <div class="sub-tabs settings-tabs" role="tablist" aria-label="Settings sections">
       <button type="button" class="sub-btn active" role="tab" aria-selected="true" data-settings-tab-btn="usage" data-click="switchSettingsTab" data-args='["usage"]'>Disk Usage</button>
-      <button type="button" class="sub-btn" role="tab" aria-selected="false" data-settings-tab-btn="libraries" data-click="switchSettingsTab" data-args='["libraries"]'>Libraries</button>
       <button type="button" class="sub-btn" role="tab" aria-selected="false" data-settings-tab-btn="directories" data-click="switchSettingsTab" data-args='["directories"]'>Directories</button>
       <button type="button" class="sub-btn" role="tab" aria-selected="false" data-settings-tab-btn="health" data-click="switchSettingsTab" data-args='["health"]'>Health</button>
       <button type="button" class="sub-btn" role="tab" aria-selected="false" data-settings-tab-btn="workers" data-click="switchSettingsTab" data-args='["workers"]'>Workers</button>
@@ -762,13 +761,13 @@
         <p class="text-dim font-sm" id="backup-status"></p>
       </div>
 
-      <!-- Card 1b: Library disk figures. Managing a library lives under Manage / Retrieve / Reconcile Assets -->
-      <div class="settings-panel" data-settings-tab="libraries" hidden>
+      <!-- Card 1b: Library disk figures, under Disk Usage beside the vault's. Managing a library lives under Manage / Retrieve / Reconcile Assets -->
+      <div class="settings-panel" data-settings-tab="usage" id="library-usage-panel">
         <div class="settings-panel-header">
           <div>
             <h2 class="settings-panel-title">Linked Library Disk Usage</h2>
             <div class="settings-panel-subtitle">
-              Space used by linked libraries. Add, scan and review them under Manage / Retrieve / Reconcile Assets.
+              Space used by linked libraries, as their last scan found it, so it shows with the NAS off. Add, scan and review them under Manage / Retrieve / Reconcile Assets.
             </div>
           </div>
         </div>

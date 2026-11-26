@@ -584,8 +584,8 @@ test.describe('settings', () => {
     await expect(page.locator('#critical-directories-table-container')).toContainText('10 B');
     await expect(page.getByText(HOSTILE).first()).toBeVisible();
     await expect(page.locator('body img[src="x"]')).toHaveCount(0);
-    await page.locator('[data-settings-tab-btn="libraries"]').click();
     await expect(page.locator('#library-usage-table')).toContainText('Never Scanned');
+    await expect(page.locator('#library-usage-table .library-offline')).toHaveText('Offline');
   });
 
   const previewReport = {
@@ -1182,11 +1182,16 @@ test.describe('settings', () => {
     await expect(page.locator('#minor-external')).toBeHidden();
   });
 
-  test('settings shows library disk figures but no library actions', async ({ page }) => {
+  test('settings shows library disk figures under Disk Usage, below the vault\'s, but no library actions', async ({ page }) => {
     await mock(page, '/api/settings/libraries', { libraries: [{ id: 2, name: 'Lib', path: '/l', exists: true, disk_formatted: '4 GB' }], total: 1 });
     await page.goto('/#settings');
-    await page.locator('[data-settings-tab-btn="libraries"]').click();
+    await expect(page.locator('[data-settings-tab-btn="usage"]')).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#library-usage-table')).toContainText('4 GB');
+    await expect(page.locator('#library-usage-table .library-offline')).toHaveCount(0);
+    const vault = await page.locator('#critical-directories-table-container').boundingBox();
+    const libraries = await page.locator('#library-usage-panel').boundingBox();
+    expect(libraries.y).toBeGreaterThan(vault.y + vault.height);
+    await expect(page.locator('[data-settings-tab-btn="libraries"]')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Preview New Folders' })).toHaveCount(0);
   });
 

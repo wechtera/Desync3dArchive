@@ -200,7 +200,7 @@ export async function loadDirectoryUsage() {
 
 export function switchSettingsTab(tab) {
   if (tab === 'inactive') loadInactive();
-  if (tab === 'libraries') loadLibraryUsage().catch(() => {});
+  if (tab === 'usage') loadLibraryUsage().catch(() => {});
   if (tab === 'backups') loadBackups().catch(() => {});
   if (tab === 'audit') loadAuditHistory();
   // Panels stay in the page while hidden, so a save still reads every field.
@@ -528,7 +528,7 @@ export async function loadLibraryUsage() {
           ${libraries.map(lib => html`
             <tr>
               <td>${lib.name}</td>
-              <td class="font-mono font-xs text-dim">${lib.path}</td>
+              <td class="font-mono font-xs text-dim">${lib.path}${lib.exists === false ? html` <span class="badge font-xs library-offline">Offline</span>` : ''}</td>
               <td class="font-mono">${lib.disk_formatted || '0 B'}</td>
               <td class="font-mono">${(lib.total_models || 0).toLocaleString()}</td>
               <td class="font-mono">${(lib.total_files || 0).toLocaleString()}</td>
@@ -929,8 +929,8 @@ export function selectCurrentBrowseFolder() {
 
 /** Older name for loadSettingsView. */
 export const initSettingsView = loadSettingsView;
-/** Older name for loadDirectoryUsage. */
-export const refreshDirectoryUsage = loadDirectoryUsage;
+/** Refresh Disk Stats: the vault's folders and the linked libraries, which share the Disk Usage tab. */
+export const refreshDirectoryUsage = () => Promise.all([loadDirectoryUsage(), loadLibraryUsage()]);
 
 export async function purgeStashExports(days = 14) {
   const purge = (body) => apiFetch('/api/settings/stashes/purge', {

@@ -52,13 +52,14 @@ test('the tasks route opens the tasks tab', async ({ page }) => {
   await page.goto('/#tasks');
   await expect(page.locator('#settings-pipeline-tasks')).toBeVisible();
   await expect(page.locator('[data-settings-tab-btn="tasks"]')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('[data-settings-tab="usage"]')).toBeHidden();
+  await expect(page.locator('[data-settings-tab="usage"]:visible')).toHaveCount(0);
 });
 
 test('settings shows one tab at a time and keeps it across views', async ({ page }) => {
   await page.goto('/#settings');
-  await expect(page.locator('[data-settings-tab]:visible')).toHaveCount(1);
-  await expect(page.locator('[data-settings-tab="usage"]')).toBeVisible();
+  // Disk Usage holds two panels: the vault's folders, then the linked libraries.
+  await expect(page.locator('[data-settings-tab]:visible')).toHaveCount(2);
+  await expect(page.locator('[data-settings-tab="usage"]:visible')).toHaveCount(2);
 
   await page.locator('[data-settings-tab-btn="workers"]').click();
   await expect(page.locator('[data-settings-tab]:visible')).toHaveCount(1);
@@ -73,7 +74,7 @@ test('settings shows one tab at a time and keeps it across views', async ({ page
 test('every settings panel has a tab', async ({ page }) => {
   await page.goto('/#settings');
   const panels = await page.locator('.settings-grid > .settings-panel').evaluateAll(
-    (nodes) => nodes.map((node) => node.dataset.settingsTab),
+    (nodes) => [...new Set(nodes.map((node) => node.dataset.settingsTab))],
   );
   const buttons = await page.locator('[data-settings-tab-btn]').evaluateAll(
     (nodes) => nodes.map((node) => node.dataset.settingsTabBtn),
