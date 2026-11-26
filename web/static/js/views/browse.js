@@ -7,8 +7,9 @@ import { actions, registerActions } from '../actions.js';
 import { formatBytes } from '../utils.js';
 import { html, imageFallback, nothing, render, safeUrl } from '../template.js';
 import {
-  fetchCatalogModel, fetchCatalogModels, fetchModelGroup, fetchTags, postGroupTag, postModelTag, stashModelSelection,
+  fetchCatalogModel, fetchCatalogModels, fetchModelGroup, postGroupTag, postModelTag, stashModelSelection,
 } from '../api.js';
+import { attachTagSuggestions } from '../tag_suggest.js';
 import { ensureRenderStyles, renderSTLViewDropdown } from './models.js';
 import { showToast } from './settings.js';
 import { notifyError } from '../dialogs.js';
@@ -59,29 +60,37 @@ function artifactLine(artifact) {
   `;
 }
 
-// Hints only, and the server refuses anything else: a new tag starts on the Tags page.
+// Only existing tags can be added, and the server refuses anything else: a new tag starts on the Tags page.
 function tagPicker(add, done) {
-  const hint = async (event) => {
-    const { tags } = await fetchTags(event.target.value.trim(), true);
-    render(tags.map(t => html`<option value=${t.name}></option>`), document.getElementById('tag-hints'));
-  };
-  const submit = async () => {
-    const box = document.getElementById('tag-add');
-    if (!box.value.trim()) return;
-    try {
-      await add(box.value.trim());
-      await done();
-    } catch (err) {
-      notifyError(err.message);
-    }
-  };
   return html`
     <div class="tag-picker">
-      <input type="text" id="tag-add" list="tag-hints" placeholder="Add a tag" aria-label="Add a tag" spellcheck="false" @input=${hint}>
-      <datalist id="tag-hints"></datalist>
-      <button type="button" class="btn-pill font-xs" id="tag-add-button" @click=${submit}>Add</button>
+      <div class="tag-suggest-box"><input type="text" id="tag-add" placeholder="Add a tag" aria-label="Add a tag" spellcheck="false"></div>
+      <button type="button" class="btn-pill font-xs" id="tag-add-button" @click=${() => addTag(add, done)}>Add</button>
     </div>
   `;
+}
+
+async function addTag(add, done, name) {
+  const box = document.getElementById('tag-add');
+  const text = (name ?? box.value).trim();
+  if (!text) return;
+  try {
+    await add(text);
+    box.value = '';
+    await done();
+  } catch (err) {
+    notifyError(err.message);
+  }
+}
+
+// After each render, because the box can be the same element while the model behind it changes.
+function suggestTags(add, done, existing = []) {
+  attachTagSuggestions(document.getElementById('tag-add'), {
+    onPick: (name) => addTag(add, done, name),
+    onEnter: (text) => addTag(add, done, text),
+    exclude: () => existing,
+    noMatch: { link: 'Add a new tag', onLink: (text) => actions.openNewTag(text) },
+  });
 }
 
 async function removeTag(modelId, name) {
@@ -177,6 +186,7 @@ export async function openBrowseModel(modelId) {
     </div>
   `, document.getElementById('model-view-body'));
   if (model.artifacts.length) showSelection();
+  suggestTags((name) => postModelTag(model.id, { name, action: 'add' }), () => openBrowseModel(model.id), model.tags);
   actions.openModal('model-view-modal');
 }
 
@@ -189,6 +199,7 @@ export async function openBrowseGroup(groupId) {
       ${group.models.map(m => card(m, () => openBrowseModel(m.id)))}
     </div>
   `, document.getElementById('model-view-body'));
+  suggestTags((name) => postGroupTag(group.id, { name }), () => showToast(`Added to ${group.models.length} models.`));
   actions.openModal('model-view-modal');
 }
 

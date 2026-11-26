@@ -3363,6 +3363,42 @@ select, input[type="text"] { font-size: 0.9rem; }
 .tag-remove:hover { color: var(--danger); }
 .tag-picker { display: flex; gap: 6px; margin: 8px 0; align-items: center; max-width: 340px; }
 .tag-picker input { flex: 1; min-width: 0; height: 30px; padding: 4px 8px; }
+
+/* Tag suggestions: the list hangs from the box's edge, the same width, so the two read as one piece. */
+.tag-suggest-box { position: relative; display: flex; flex: 1; min-width: 0; }
+.tag-suggest-box > input { flex: 1; min-width: 0; width: 100%; }
+.tag-suggest-box.open > input { border-color: var(--accent-dim); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.tag-suggest-box.open.above > input { border-radius: 0 0 var(--radius-small) var(--radius-small); }
+.tag-suggest-list {
+  position: fixed;
+  z-index: 1100;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 0;
+  background: var(--surface-elevated);
+  border: 1px solid var(--accent-dim);
+  border-top: 1px solid var(--border-dim);
+  border-radius: 0 0 var(--radius-small) var(--radius-small);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+}
+.tag-suggest-box.above .tag-suggest-list { border-top: 1px solid var(--accent-dim); border-bottom: 1px solid var(--border-dim); border-radius: var(--radius-small) var(--radius-small) 0 0; }
+.tag-suggest-option { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 10px; cursor: pointer; color: var(--text-body); font-size: 0.86rem; }
+.tag-suggest-option:hover, .tag-suggest-option[aria-selected="true"] { background: var(--accent-hover); color: var(--text-main); }
+.tag-suggest-name { min-width: 0; overflow-wrap: anywhere; }
+.tag-suggest-name strong { color: var(--accent); font-weight: 600; }
+.tag-suggest-uses { flex: none; color: var(--text-dim); font-family: var(--font-mono); font-size: 0.76rem; }
+.tag-suggest-empty { padding: 8px 10px; color: var(--text-muted); font-size: 0.85rem; }
+.tag-filter-box { flex: none; width: 220px; }
+/* The question's card is a column, where flex: 1 would stretch the box downwards. */
+.app-dialog-card > .tag-suggest-box { flex: none; }
+.tag-dupe-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 14px; margin-bottom: 14px; }
+.tag-dupe-group { border: 1px solid var(--border); border-radius: var(--radius-small); background: var(--surface-elevated); padding: 10px 12px; min-width: 0; }
+.tag-dupe-table { width: 100%; margin-bottom: 8px; }
+.tag-dupe-table th:nth-child(-n+2), .tag-dupe-table td:nth-child(-n+2) { width: 44px; text-align: center; }
+.tag-dupe-name { overflow-wrap: anywhere; }
+.tag-dupe-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.tag-filter-box > .search-box { min-width: 0; max-width: none; }
 .preview-edit-added { margin-left: 8px; }
 #view-stashes { padding-top: 0; }
 
@@ -3387,6 +3423,14 @@ select, input[type="text"] { font-size: 0.9rem; }
 .location-state { color: var(--text-muted); }
 .location-state-missing { color: var(--warning, var(--text-muted)); }
 .help-card-wide { grid-column: 1 / -1; }
+/* A row that always fills: cards share it, and one left over takes the whole width instead of
+   leaving a gap beside it, as a lone card in a grid column did. */
+.help-row { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 20px; }
+.help-row > .help-card { flex: 1 1 380px; }
+/* Long lines across a wide screen are hard to follow. Tables and callouts keep the full width. */
+.help-card-wide .help-card-body > p, .help-card-wide .help-card-body > ul, .help-card-wide .help-card-body > ol,
+.help-columns > div > p, .help-columns > div > ol { max-width: 120ch; }
+.help-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 0 40px; }
 .help-table-wrap { overflow-x: auto; margin: 10px 0; }
 .help-table { width: 100%; border-collapse: collapse; }
 .help-table th, .help-table td { text-align: left; vertical-align: top; padding: 7px 12px 7px 0; border-top: 1px solid var(--border-dim); }
@@ -3484,6 +3528,8 @@ select:not([multiple]) {
 .help-card { padding: 22px 26px; min-width: 0; }
 .help-card-header { padding-bottom: 12px; margin-bottom: 16px; }
 .help-card-body code { overflow-wrap: anywhere; }
+/* A cookie name in a narrow table column broke mid-word, as cf_clearanc|e. */
+.help-table code { overflow-wrap: normal; white-space: nowrap; }
 .help-card-body li { margin-bottom: 10px; }
 .help-table td:first-child, .help-table td:last-child { min-width: 0; }
 #help-configuration .help-table td:first-child, #help-configuration .help-table td:last-child { min-width: 170px; }

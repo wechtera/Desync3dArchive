@@ -32,6 +32,7 @@ add_route(router, "POST", "/api/catalog-models/{model_id:int}/stash",
           handlers.handle_post_catalog_model_stash, schemas.ModelStashBody)
 add_route(router, "GET", "/api/model-groups/{group_id:int}", handlers.handle_get_model_group)
 add_route(router, "GET", "/api/tags", handlers.handle_get_tags)
+add_route(router, "GET", "/api/tags/duplicates", handlers.handle_get_tag_duplicates)
 add_route(router, "POST", "/api/tags", handlers.handle_post_tags, schemas.TagBody)
 add_route(router, "POST", "/api/catalog-models/{model_id:int}/tags",
           handlers.handle_post_model_tags, schemas.TagBody)

@@ -7,6 +7,23 @@ SELECT_TAGS = """
     FROM tags t WHERE t.blocked = 0 AND t.name LIKE ? ORDER BY t.name LIMIT ?;
 """
 COUNT_TAGS = "SELECT COUNT(*) FROM tags WHERE blocked = 0;"
+# The exact tag, then tags starting with the text, then the rest, each most used first.
+SELECT_TAG_HINTS = """
+    SELECT t.name,
+           (SELECT COUNT(*) FROM collection_tags c WHERE c.tag = t.name)
+           + (SELECT COUNT(*) FROM model_tags m WHERE m.tag = t.name) AS uses
+    FROM tags t WHERE t.blocked = 0 AND t.name LIKE ? ESCAPE '\\'
+    ORDER BY CASE WHEN t.name = ? THEN 0 WHEN t.name LIKE ? ESCAPE '\\' THEN 1 ELSE 2 END, uses DESC, t.name
+    LIMIT ?;
+"""
+SELECT_UNBLOCKED_TAGS = "SELECT name FROM tags WHERE blocked = 0;"
+COUNT_COLLECTION_TAG_USES = "SELECT tag, COUNT(*) FROM collection_tags GROUP BY tag;"
+COUNT_MODEL_TAG_USES = "SELECT tag, COUNT(*) FROM model_tags GROUP BY tag;"
+SELECT_SETTING = "SELECT value FROM app_settings WHERE key = ?;"
+UPSERT_SETTING = """
+    INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP;
+"""
 SELECT_TAG = "SELECT id, blocked FROM tags WHERE name = ?;"
 INSERT_TAG = "INSERT INTO tags (name) VALUES (?);"
 UNBLOCK_TAG = "UPDATE tags SET blocked = 0 WHERE name = ?;"

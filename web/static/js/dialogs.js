@@ -94,6 +94,8 @@ function showDialog({ title, message, confirmLabel, cancelLabel, danger, input }
     field.value = input.value ?? '';
     field.setAttribute('aria-label', title || 'Value');
     form.append(field);
+    // Such as a list of suggestions, which needs the field in place before it can wrap it.
+    input.attach?.(field);
   }
 
   // Cancel isn't a submit button, so Enter in the text field always means the confirm button.
@@ -146,6 +148,6 @@ export function confirmAction(message, { title = '', confirmLabel = 'OK', cancel
 }
 
 /** Resolves the text entered, or null when cancelled. */
-export function promptText(message, { title = '', value = '', confirmLabel = 'OK', cancelLabel = 'Cancel' } = {}) {
-  return queued({ title, message, confirmLabel, cancelLabel, danger: false, input: { value } });
+export function promptText(message, { title = '', value = '', confirmLabel = 'OK', cancelLabel = 'Cancel', attach = null } = {}) {
+  return queued({ title, message, confirmLabel, cancelLabel, danger: false, input: { value, attach } });
 }

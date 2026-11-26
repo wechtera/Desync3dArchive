@@ -4,6 +4,7 @@ import { loadBrowse } from './views/browse.js';
 import { showIssueCount } from './views/download_issues.js';
 import { showQueueState } from './views/queue_state.js';
 import { actions, bindActions, registerActions } from './actions.js';
+import { attachTagSuggestions } from './tag_suggest.js';
 import {
   fetchMetrics,
   fetchStorageStatus,
@@ -675,6 +676,16 @@ function initApp() {
 
   bindInput('release-search', () => resetReleasePageAndLoad());
   bindInput('model-search', () => resetModelPageAndLoad());
+  const tagFilter = document.getElementById('model-tag-filter');
+  if (tagFilter) {
+    attachTagSuggestions(tagFilter, {
+      onPick: (name) => filterByTag(name),
+      onEnter: () => resetModelPageAndLoad(),
+      noMatch: { text: 'No tags match.' },
+    });
+    // Emptying the box clears the filter, which before only a new search did.
+    tagFilter.addEventListener('input', () => { if (!tagFilter.value.trim()) resetModelPageAndLoad(); });
+  }
   bindInput('pending-search', () => resetPendingPageAndLoad());
 
   window.addEventListener('hashchange', () => {

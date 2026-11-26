@@ -176,6 +176,14 @@ The summary prints in Terminal. The full report goes to the logs folder as `file
 
 Import File, under Manage / Retrieve / Reconcile Assets > External Vault, takes any mix of archives, loose files and folders. Everything is copied to `ad-hoc/` at the vault root, a fixed location apart from the creator folders. A folder becomes one collection and a file its own, and repeats are skipped by hash. Archives are peeked and wait in Archive Review. The picker can only open folders listed in `DESYNC_ALLOWED_ROOTS`. Every folder and file name is saved under the naming rule described under Downloading from MyMiniFactory, and the catalog keeps each file's original name.
 
+### Tags
+
+Tags are made, renamed and deleted on **Stashes > Tags**. Everywhere else, you choose an existing one.
+
+- **Adding a tag:** type in a tag box and existing tags appear under it, as you type. The exact tag comes first, then tags that start with what you typed, then the rest, each with how many items use it. Click one, or use the arrow keys and `Enter`, to add it. When nothing matches, **Add a new tag** opens the Tags page with **New tag** filled in. The same list helps with **New tag**, the **Rename** window and the Models **Filter by tag** box.
+- **Likely Duplicates,** on the Tags page, groups tags that look like one tag spelled several ways: the same letters with different punctuation or `&`, a plural, or one letter off in a word of six letters or more. There were 681 groups on 2026-11-25. Plurals and same-letter spellings start ticked. One letter off can be another word, such as `battle` and `bottle`, so tick those yourself.
+- **Merge** gives every model and collection with the ticked tags the one you keep, and blocks the old spellings so a scan can't bring them back. It can't be undone, so it asks first. **Not duplicates** hides a group until a tag joins or leaves it, and the link above the groups lists them all again.
+
 ### Duplicates
 
 Find Duplicates, under Vault Reconcile, compares whole files. Results stay on the card until each pair is acted on. Keep Both and Ignore are remembered, so that pair isn't raised again. Delete moves one file to `.Pending-Deletion` at the vault root, a hidden, fixed folder, and leaves a tombstone in the catalog. Linked library files are read-only and can't be deleted. Settings > Disk Usage lists that folder. Until a file is purged it can be restored to its old path with its catalog rows. A purge lists the files first, asks twice, and only covers files moved over 14 days ago.

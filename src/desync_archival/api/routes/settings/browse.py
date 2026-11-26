@@ -72,8 +72,16 @@ def handle_get_tags(
     params: Params,
 ) -> tuple[dict[str, Any], int]:
     query = params or {}
-    limit = tags.SUGGESTION_LIMIT if (query.get("hints") or [""])[0] else tags.PAGE_LIMIT
-    return tags.listing(conn, (query.get("q") or [""])[0], limit), 200
+    search = (query.get("q") or [""])[0]
+    if (query.get("hints") or [""])[0]:
+        return tags.hints(conn, search), 200
+    return tags.listing(conn, search), 200
+
+
+def handle_get_tag_duplicates(
+    conn: Conn,
+) -> tuple[dict[str, Any], int]:
+    return tags.likely_duplicates(conn), 200
 
 
 def _audit_tag_change(conn: sqlite3.Connection, outcome: tuple[dict[str, Any], int], action: str, detail: dict) -> tuple[dict[str, Any], int]:
@@ -96,6 +104,13 @@ def handle_post_tags(
         return _audit_tag_change(conn, _tag_action(lambda: tags.rename(conn, name, new_name)), "tag_rename", {"tag": name, "new_name": new_name})
     if action == "delete":
         return _audit_tag_change(conn, _tag_action(lambda: tags.delete(conn, name)), "tag_delete", {"tag": name})
+    names = [str(n) for n in data.get("names") or []]
+    if action == "merge":
+        return _tag_action(lambda: tags.merge(conn, name, names))
+    if action == "not_duplicates":
+        return _tag_action(lambda: tags.set_aside(conn, names))
+    if action == "bring_back_duplicates":
+        return _tag_action(lambda: tags.bring_back(conn))
     return {"success": False, "error": f"Unknown action '{action}'"}, 400
 
 

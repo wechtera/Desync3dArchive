@@ -552,6 +552,7 @@ const postJson = (url, payload) => request(url, {
 });
 
 export const fetchTags = (search, hints = false) => request(`/api/tags?q=${encodeURIComponent(search)}${hints ? '&hints=1' : ''}`);
+export const fetchTagDuplicates = () => request('/api/tags/duplicates');
 // A Vault Audit finding as the saved report names it: model_id, defect, filename, detail.
 export const dismissAuditFinding = (finding) => postJson('/api/reconcile/findings/dismiss', finding);
 export const restoreAuditFinding = (finding) => postJson('/api/reconcile/findings/restore', finding);

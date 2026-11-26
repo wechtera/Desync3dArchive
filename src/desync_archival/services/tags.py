@@ -4,17 +4,30 @@ The database triggers in migration 0015 enforce what must hold for every importe
 everything a person does on purpose.
 """
 
+import json
+import re
 import sqlite3
+from collections import defaultdict
+from datetime import UTC, datetime
+from itertools import combinations
 from typing import Any
 
 from desync_archival.db.queries import tags as queries
+from desync_archival.services import audit
 from desync_archival.services.catalog_levels import clean_tag as clean
 from desync_archival.services.logger import log_layer
 
 # Left by splitting titles into words. They match everything, so they find nothing.
 JUNK_WORDS = ("a", "an", "and", "at", "by", "for", "in", "of", "on", "the", "to", "with")
-SUGGESTION_LIMIT = 20
+# The list under a tag box scrolls, so it can offer more than fit on screen.
+SUGGESTION_LIMIT = 50
 PAGE_LIMIT = 500
+DUPLICATES_KEY = "tag_duplicates_dismissed"
+# Below this, one letter off is usually another word: elf and elk, mage and maze.
+TYPO_MIN_LETTERS = 6
+# Below this, an s makes another word more often than a plural.
+PLURAL_MIN_LETTERS = 3
+SAME_LETTERS, PLURAL, ONE_LETTER = "same letters", "plural", "one letter off"
 
 
 class TagRefused(ValueError):
@@ -30,6 +43,18 @@ def _existing(conn: sqlite3.Connection, name: str) -> str:
 
 def listing(conn: sqlite3.Connection, search: str = "", limit: int = PAGE_LIMIT) -> dict[str, Any]:
     rows = conn.execute(queries.SELECT_TAGS, (f"%{clean(search)}%", limit)).fetchall()
+    return {"tags": [{"name": r[0], "uses": r[1]} for r in rows], "total": conn.execute(queries.COUNT_TAGS).fetchone()[0]}
+
+
+def hints(conn: sqlite3.Connection, search: str, limit: int = SUGGESTION_LIMIT) -> dict[str, Any]:
+    """The tags someone typing probably means: the exact one, then those it starts, then the rest.
+
+    Each group is ordered by use, so `dungeons` (552) comes before the typo `dungeonos` (1).
+    """
+    text = clean(search)
+    # Escaped, so a typed % or _ is a character and not a wildcard.
+    like = re.sub(r"([\\%_])", r"\\\1", text)
+    rows = conn.execute(queries.SELECT_TAG_HINTS, (f"%{like}%", text, f"{like}%", limit)).fetchall() if text else []
     return {"tags": [{"name": r[0], "uses": r[1]} for r in rows], "total": conn.execute(queries.COUNT_TAGS).fetchone()[0]}
 
 
@@ -116,3 +141,164 @@ def clean_up(conn: sqlite3.Connection) -> dict[str, int]:
     with conn:
         conn.executemany(queries.DELETE_TAG, [(name,) for name in stale])
     return {"respelled": len(respell), "junk_removed": len(junk), "stale_names": len(stale)}
+
+
+def _letters(tag: str) -> set[str]:
+    """Spellings that read as one tag: any case or punctuation, and & as `and` or as `n`."""
+    lower = tag.lower()
+    # `d&d` is `dnd`, and `dungeons&dragons` is `dungeonsanddragons`.
+    return {re.sub(r"[\W_]", "", lower.replace("&", word)) for word in ("and", "n")} - {""}
+
+
+def _one_letter_off(a: str, b: str) -> bool:
+    """One letter added, dropped, changed, or two side by side swapped."""
+    if abs(len(a) - len(b)) > 1 or a == b:
+        return False
+    if len(a) == len(b):
+        diff = [i for i in range(len(a)) if a[i] != b[i]]
+        return len(diff) == 1 or (len(diff) == 2 and diff[1] == diff[0] + 1 and a[diff[0]] == b[diff[1]] and a[diff[1]] == b[diff[0]])
+    short, long = sorted((a, b), key=len)
+    i = 0
+    while i < len(short) and short[i] == long[i]:
+        i += 1
+    return short[i:] == long[i + 1:]
+
+
+def _uses(conn: sqlite3.Connection) -> dict[str, int]:
+    counts = {r[0]: 0 for r in conn.execute(queries.SELECT_UNBLOCKED_TAGS)}
+    for query in (queries.COUNT_COLLECTION_TAG_USES, queries.COUNT_MODEL_TAG_USES):
+        for tag, count in conn.execute(query):
+            if tag in counts:
+                counts[tag] += count
+    return counts
+
+
+def _dismissed(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    row = conn.execute(queries.SELECT_SETTING, (DUPLICATES_KEY,)).fetchone()
+    return json.loads(row[0]) if row and row[0] else []
+
+
+def _signature(names: list[str]) -> str:
+    return "\n".join(sorted(set(names)))
+
+
+def likely_duplicates(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Tags that look like one tag spelled several ways, grouped, with why each pair looks alike.
+
+    Only suggestions: `soldier` and `holder`, or `battle` and `bottle`, are one letter apart too.
+    A group set aside with Not duplicates stays hidden until a tag joins or leaves it.
+    """
+    uses = _uses(conn)
+    by_key: dict[str, set[str]] = defaultdict(set)
+    for name in uses:
+        for key in _letters(name):
+            by_key[key].add(name)
+
+    links: dict[frozenset[str], str] = {}
+
+    def link(first: set[str], second: set[str], reason: str) -> None:
+        for a in first:
+            for b in second:
+                if a != b:
+                    # The first reason found is the strongest, because the checks run strongest first.
+                    links.setdefault(frozenset((a, b)), reason)
+
+    for names in by_key.values():
+        link(names, names, SAME_LETTERS)
+    for key, names in by_key.items():
+        for plural in (f"{key}s", f"{key}es"):
+            if len(key) >= PLURAL_MIN_LETTERS and plural in by_key:
+                link(names, by_key[plural], PLURAL)
+    # Keys sharing a one-letter deletion are the only ones that can be a letter apart, which saves
+    # comparing all 13 million pairs of 5,000 tags.
+    near: dict[str, set[str]] = defaultdict(set)
+    for key in by_key:
+        near[key].add(key)
+        for i in range(len(key)):
+            near[key[:i] + key[i + 1:]].add(key)
+    for keys in near.values():
+        for a, b in combinations(sorted(keys), 2):
+            if min(len(a), len(b)) >= TYPO_MIN_LETTERS and _one_letter_off(a, b):
+                link(by_key[a], by_key[b], ONE_LETTER)
+
+    parent = {name: name for name in uses}
+
+    def root(name: str) -> str:
+        while parent[name] != name:
+            parent[name] = parent[parent[name]]
+            name = parent[name]
+        return name
+
+    for pair in links:
+        a, b = sorted(pair)
+        parent[root(a)] = root(b)
+    members: dict[str, list[str]] = defaultdict(list)
+    for name in uses:
+        members[root(name)].append(name)
+
+    hidden = {d["signature"] for d in _dismissed(conn)}
+    groups = []
+    for names in members.values():
+        if len(names) < 2:
+            continue
+        signature = _signature(names)
+        if signature in hidden:
+            continue
+        names.sort(key=lambda n: (-uses[n], n))
+        groups.append({
+            "signature": signature,
+            "tags": [{"name": n, "uses": uses[n]} for n in names],
+            "links": sorted(
+                ({"a": a, "b": b, "reason": reason} for a, b, reason in ((*sorted(pair), reason) for pair, reason in links.items())
+                 if a in names and b in names),
+                key=lambda item: (item["a"], item["b"]),
+            ),
+            "uses": sum(uses[n] for n in names),
+        })
+    groups.sort(key=lambda g: (-g["uses"], g["signature"]))
+    return {"groups": groups, "set_aside": len(hidden)}
+
+
+def merge(conn: sqlite3.Connection, keep: str, names: list[str]) -> dict[str, Any]:
+    """Renames each tag to the one kept. Each old spelling is blocked, so a scan can't bring it back.
+
+    Raises:
+        TagRefused: Nothing was merged.
+    """
+    target = _existing(conn, clean(keep))
+    others = sorted({clean(n) for n in names} - {target, ""})
+    if not others:
+        raise TagRefused("Choose at least one tag to merge.")
+    # All checked first, so a bad name changes nothing rather than half the group.
+    for name in others:
+        _existing(conn, name)
+    for name in others:
+        rename(conn, name, target)
+    result = {"kept": target, "merged": others}
+    audit.record(conn, "tag_merge", False, result)
+    return result
+
+
+def set_aside(conn: sqlite3.Connection, names: list[str]) -> dict[str, Any]:
+    """Not duplicates: hides this exact group from the list."""
+    if len(set(names)) < 2:
+        raise TagRefused("A group needs at least two tags.")
+    signature = _signature(names)
+    items = [d for d in _dismissed(conn) if d["signature"] != signature]
+    items.append({"signature": signature, "set_aside_at": datetime.now(UTC).isoformat(timespec="seconds")})
+    with conn:
+        conn.execute(queries.UPSERT_SETTING, (DUPLICATES_KEY, json.dumps(items)))
+    result = {"tags": sorted(set(names))}
+    audit.record(conn, "tag_duplicates_set_aside", False, result)
+    return result
+
+
+def bring_back(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Shows every group set aside with Not duplicates again."""
+    count = len(_dismissed(conn))
+    with conn:
+        conn.execute(queries.UPSERT_SETTING, (DUPLICATES_KEY, "[]"))
+    result = {"restored": count}
+    audit.record(conn, "tag_duplicates_restore", False, result)
+    return result
+

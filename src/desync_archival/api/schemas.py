@@ -136,9 +136,10 @@ class LibraryApproveBody(RequestBody):
 
 
 class TagBody(RequestBody):
-    name: str
+    name: str = ""
     action: str | None = None
     new_name: str | None = None
+    names: list[str] | None = None
 
 
 class DuplicateDecisionBody(RequestBody):

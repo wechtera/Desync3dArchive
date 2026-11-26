@@ -192,7 +192,7 @@
     <div class="controls">
       <input type="text" id="model-search" class="search-box" placeholder="Search title, creator, or keyword...">
       <select id="model-creator-filter" data-change="resetModelPageAndLoad"><option value="">All Creators</option></select>
-      <input type="text" id="model-tag-filter" class="search-box search-box-tag" placeholder="Filter by tag (e.g. dragon)...">
+      <div class="tag-suggest-box tag-filter-box"><input type="text" id="model-tag-filter" class="search-box search-box-tag" placeholder="Filter by tag (e.g. dragon)..."></div>
       <label class="control-checkbox-label">
         <input type="checkbox" id="bonus-filter" data-change="resetModelPageAndLoad"> Rewards &amp; Bonuses Only
       </label>
@@ -1162,38 +1162,42 @@
     <div class="audit-panel panel-spaced">
       <div class="audit-header">
         <div>
-          <div class="audit-title audit-title-lg">System Architecture &amp; Operations Guide</div>
+          <div class="audit-title audit-title-lg">How the Vault Works</div>
           <div class="audit-desc font-md">
-            Operational reference for storage staging, authentication pipelines, stash manifests, and catalog integrity auditing.
+            Start with Quick Start. Then look up what happens to a download, what to do when one needs attention, and what each setting does.
           </div>
         </div>
       </div>
     </div>
 
     <div class="help-grid">
-      <article class="card help-card">
+      <article class="card help-card help-card-wide" id="help-quick-start">
         <div class="help-card-header">
-          <h3>Quick Start &amp; Core Workflow</h3>
+          <h3>Quick Start</h3>
         </div>
-        <div class="help-card-body">
-          <p>The library lifecycle operates via decoupled, idempotent pipeline stages designed to resist upstream throttling and bot detection:</p>
-          <ol class="help-step-list">
-            <li>
-              <strong>Configure Session Cookies:</strong> Under <code>Settings &rarr; Session Authentication &amp; Cookies</code>, supply your <code>PHPSESSID</code> and <code>cf_clearance</code> tokens.
-            </li>
-            <li>
-              <strong>Execute Library Scrape:</strong> Under <code>Manage / Retrieve / Reconcile Assets &rarr; MMF Sync</code>, click <code>Launch Library Scraper</code>. Playwright intercepts data API payloads and exports all model IDs to <code>model_ids.txt</code>.
-            </li>
-            <li>
-              <strong>Ingest Model Metadata:</strong> Click <code>Open Metadata Ingestion Pipeline</code>. The worker computes an incremental delta, populating models, tags, and files, and caching cover previews locally.
-            </li>
-            <li>
-              <strong>Staged Downloads &amp; Offload:</strong> Select models from the <code>Pending &amp; Queue Explorer</code> tab to queue them for fast NVMe chunk downloads and automatic migration to your vault.
-            </li>
-          </ol>
-          <p>What happens after that is under <strong>From a download to your library</strong>.</p>
-          <p><strong>Questions and messages.</strong> Before anything changes, the app asks in a window whose buttons say what they do, such as <code>Clear 2 jobs</code>. <code>Escape</code> or a click outside answers no. When the action deletes or resets something, the window starts on <code>Cancel</code>, so pressing <code>Enter</code> alone changes nothing. Results show in the bottom corner and fade, unless the pointer rests on them. Errors stay until you close them.</p>
-          <p><strong>File names.</strong> Downloads, uploads, imports and stash exports are saved under names Windows, Linux and macOS can all open. Characters such as <code>:</code> <code>?</code> <code>*</code> become <code>_</code>, trailing dots and spaces are dropped, accents are stored in one spelling, and a name stops at 200 bytes. Letters in any language, spaces and brackets stay. When two names become one, the second gets a number. The catalog keeps each original name, and linked libraries keep their own names.</p>
+        <div class="help-card-body help-columns">
+          <div>
+            <p>Four steps take a model from your MyMiniFactory library to the NAS:</p>
+            <ol class="help-step-list">
+              <li>
+                <strong>Sign in and paste your cookies.</strong> In <code>Settings</code>, choose <code>Connect Account</code> under <code>MyMiniFactory Native Authentication</code>. Then paste the <code>PHPSESSID</code> and <code>cf_clearance</code> cookies from your browser under <code>Session Authentication &amp; Cookies</code>.
+              </li>
+              <li>
+                <strong>Read your library.</strong> Under <code>Manage / Retrieve / Reconcile Assets &rarr; MMF Sync</code>, click <code>Launch Library Scraper</code>. It lists every model in your MMF library and saves their IDs to <code>model_ids.txt</code>.
+              </li>
+              <li>
+                <strong>Bring in the details.</strong> Click <code>Open Metadata Ingestion Pipeline</code>. It adds only what's new or changed: models, tags and files, with each cover saved on this Mac.
+              </li>
+              <li>
+                <strong>Download.</strong> In <code>Pending &amp; Queue Explorer</code>, tick models and queue them. Each file downloads to this Mac first, then moves to the NAS.
+              </li>
+            </ol>
+            <p>What happens after that is under <strong>From a download to your library</strong>.</p>
+          </div>
+          <div>
+            <p><strong>Questions and messages.</strong> Before anything changes, the app asks in a window whose buttons say what they do, such as <code>Clear 2 jobs</code>. <code>Escape</code> or a click outside answers no. When the action deletes or resets something, the window starts on <code>Cancel</code>, so pressing <code>Enter</code> alone changes nothing. Results show in the bottom corner and fade, unless the pointer rests on them. Errors stay until you close them.</p>
+            <p><strong>File names.</strong> Downloads, uploads, imports and stash exports are saved under names Windows, Linux and macOS can all open. Characters such as <code>:</code> <code>?</code> <code>*</code> become <code>_</code>, trailing dots and spaces are dropped, accents are stored in one spelling, and a name stops at 200 bytes. Letters in any language, spaces and brackets stay. When two names become one, the second gets a number. The catalog keeps each original name, and linked libraries keep their own names.</p>
+          </div>
         </div>
       </article>
 
@@ -1319,93 +1323,100 @@
         </div>
       </article>
 
-      <article class="card help-card">
+      <div class="help-row">
+      <article class="card help-card" id="help-staging">
         <div class="help-card-header">
-          <h3>Two-Tier Staging &amp; NAS Offload Architecture</h3>
+          <h3>Downloads Go Through This Mac First</h3>
         </div>
         <div class="help-card-body">
-          <p>To eliminate network file protocol lockups and protect mechanical parity arrays, storage follows a dual-tier staging pipeline:</p>
+          <p>Files download to the staging folder on this Mac, not straight to the NAS:</p>
           <div class="help-callout">
-            <strong>Tier 1: High-Speed NVMe Scratch (Staging Path)</strong><br>
-            All parallel chunk downloads, temporary streams, and archive extraction passes execute inside the local scratch folder.
+            <strong>Staging, on this Mac</strong><br>
+            Downloads run side by side here, and archives are read here: their files listed and their pictures saved.
           </div>
           <div class="help-callout">
-            <strong>Tier 2: Cold/Archive Target Storage Pool (NAS Vault Path)</strong><br>
-            Once a collection's files are downloaded and checked, a background offloader copies them into the vault, reads each one back, and only then clears staging. A file that failed waits in Download Issues, and the rest move on without it.
+            <strong>The vault, on the NAS</strong><br>
+            Once a collection's files are downloaded and checked, they're copied to the vault, read back, and only then cleared from staging. A file that failed waits in Download Issues, and the rest move on without it.
           </div>
           <ul class="help-bullet-list">
-            <li><strong>Zero Partial Files:</strong> The vault never holds a file that arrived broken or cut short. A file kept with a size MMF lists wrong is complete, and it's flagged in Download Issues.</li>
-            <li><strong>Concurrency Isolation:</strong> Parallel transfers will not choke single-threaded network protocols or trigger disk thrashing.</li>
+            <li><strong>No broken files in the vault.</strong> A file that arrived broken or cut short never reaches it. A file kept with a size MMF lists wrong is complete, and it's flagged in Download Issues.</li>
+            <li><strong>The NAS stays responsive.</strong> Several downloads at once only work this Mac's disk, so the share gets steady copies instead of many small writes.</li>
           </ul>
         </div>
       </article>
 
-      <article class="card help-card">
+      <article class="card help-card" id="help-signing-in">
         <div class="help-card-header">
-          <h3>Authentication Hierarchy (OAuth 2.0 vs. Cloudflare)</h3>
+          <h3>Signing In to MyMiniFactory</h3>
         </div>
         <div class="help-card-body">
-          <p>The app uses MyMiniFactory's API wherever it can. Its website sits behind a Cloudflare check that the API doesn't, so two jobs still need your browser session:</p>
+          <p>The app uses MyMiniFactory's API wherever it can. MMF's website sits behind a Cloudflare check that the API doesn't, so two jobs still need your browser's cookies:</p>
           <table class="help-table">
             <thead>
               <tr>
-                <th>Mechanism</th>
-                <th>Priority</th>
-                <th>Target &amp; Behavior</th>
+                <th>What</th>
+                <th>Used for</th>
+                <th>When it stops working</th>
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><code>Authorization: Bearer</code></td>
-                <td>Primary (API)</td>
-                <td>Metadata and download links. Needs a current sign-in, with no cookie fallback.</td>
+                <td>Your MMF sign-in, from <code>Connect Account</code></td>
+                <td>Model details and download links</td>
+                <td>Sign in again. Nothing falls back to cookies.</td>
               </tr>
               <tr>
                 <td><code>PHPSESSID</code></td>
-                <td>Session</td>
-                <td>Your session cookie, used by the library retrieval and file downloads only.</td>
+                <td>Reading your library, and file downloads</td>
+                <td>Paste fresh cookies from your browser.</td>
               </tr>
               <tr>
                 <td><code>cf_clearance</code></td>
-                <td>Session</td>
-                <td>Cloudflare's cookie from your browser, used by the same two jobs. If it expires, paste fresh cookies.</td>
+                <td>The same two jobs</td>
+                <td>Cloudflare's cookie. It expires often, so paste fresh cookies.</td>
               </tr>
             </tbody>
           </table>
         </div>
       </article>
 
-      <article class="card help-card">
+      <article class="card help-card" id="help-mmf-refusals">
         <div class="help-card-header">
-          <h3>Circuit Breaker &amp; Unavailable Objects (Tombstones)</h3>
+          <h3>When MMF Says No</h3>
         </div>
         <div class="help-card-body">
-          <p>The ingestion and download engines employ proactive safeguards to prevent IP bans and avoid infinite retry loops:</p>
+          <p>The app waits or stops instead of retrying forever, so MMF has no reason to block you:</p>
           <ul class="help-bullet-list">
-            <li>
-              <strong>Rate Limiting (HTTP 429):</strong> The worker inspects the <code>Retry-After</code> header, logs the hold period, and sleeps execution until the window elapses.
-            </li>
-            <li>
-              <strong>Circuit Breaker Pause (HTTP 401/403):</strong> If session credentials expire mid-transfer, downloads halt immediately and activate the warning banner.
-            </li>
-            <li>
-              <strong>Tombstone Recording (HTTP 404 / 410):</strong> Models removed or privatized by creators return 404 and are safely cataloged as unavailable without breaking ingestion runs.
-            </li>
+            <li><strong>Too many requests (HTTP 429).</strong> Downloads wait as long as MMF asks, or 15 minutes if it doesn't say, then carry on. A second refusal holds them until you choose <code>Resume Downloads</code>. Reading details waits it out too.</li>
+            <li><strong>Sign-in or cookies expired (HTTP 401 or 403).</strong> Downloads are held at once, and a banner says why, including when Cloudflare wants a browser check. Sign in again or paste fresh cookies, choose <code>Resume Downloads</code>, then <code>Retry</code> in History for the job that stopped.</li>
+            <li><strong>A link that no longer works (HTTP 404 or 410).</strong> For a download, the app asks MMF for a fresh link. A model MMF no longer offers stays in the catalog, marked unavailable, and is listed under <code>Settings &rarr; Inactive</code>.</li>
           </ul>
         </div>
       </article>
 
-      <article class="card help-card help-card-wide">
+      <article class="card help-card" id="help-tags">
         <div class="help-card-header">
-          <h3>Stash Management (&ldquo;A pile of gray&rdquo;)</h3>
+          <h3>Tags</h3>
         </div>
         <div class="help-card-body">
-          <p>
-            Stashes serve as logical staging manifests for curating printing campaigns, resin batches, or build queues before transferring files across networks.
-          </p>
+          <ul class="help-bullet-list">
+            <li><strong>Adding a tag.</strong> Type in a tag box and existing tags appear under it: the exact tag first, then tags that start with what you typed, then the rest, each with how many items use it. Click one, or use the arrow keys and <code>Enter</code>, to add it. New tags are made on <code>Stashes &rarr; Tags</code>, and <code>Add a new tag</code> takes you there when nothing matches.</li>
+            <li><strong>Likely duplicates.</strong> <code>Stashes &rarr; Tags &rarr; Likely Duplicates</code> groups tags that look like one tag spelled several ways, such as <code>fantasy</code> and <code>fantasty</code>. Plurals and tags differing only in punctuation or <code>&amp;</code> start ticked. One letter off can be another word, such as <code>battle</code> and <code>bottle</code>, so tick those yourself.</li>
+            <li><strong>Merging.</strong> <code>Merge</code> gives everything with the ticked tags the one you keep, and blocks the old spellings so a scan can't bring them back. It can't be undone. <code>Not duplicates</code> hides a group until a tag joins or leaves it.</li>
+          </ul>
+        </div>
+      </article>
+      </div>
+
+      <article class="card help-card help-card-wide" id="help-stashes">
+        <div class="help-card-header">
+          <h3>Stashes</h3>
+        </div>
+        <div class="help-card-body">
+          <p>A stash is a list of models and files to print together, such as one resin batch. Exporting it copies them into a folder for your slicer.</p>
           <div class="help-callout">
-            <strong>Absolute File Safety Guarantee:</strong><br>
-            All stash actions are purely logical manifest operations in SQLite. Adding or deleting items will never touch physical archive files on disk.
+            <strong>Your files are safe.</strong><br>
+            A stash is only a list in the catalog. Adding to one, removing from one or deleting it never touches a file in the vault or a linked library, and an export only copies.
           </div>
         </div>
       </article>
