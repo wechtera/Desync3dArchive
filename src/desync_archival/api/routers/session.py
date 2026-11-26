@@ -19,7 +19,8 @@ def client_id(request: Request) -> str:
 
 @router.get("/login")
 def login_page() -> Response:
-    return FileResponse(app_config.web_dir() / "login.html")
+    # Its script must match the app's after a deploy, as server.WEB_CACHE_CONTROL explains.
+    return FileResponse(app_config.web_dir() / "login.html", headers={"Cache-Control": "no-cache"})
 
 
 @router.get("/api/session")

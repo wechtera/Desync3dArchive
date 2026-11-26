@@ -247,6 +247,21 @@ class V3RequestValidationTests(AppCase):
         self.assertEqual(self.client.post("/api/auth/disconnect").status_code, 200)
 
 
+class PageCacheTests(AppCase):
+    """After the second 1.0.5 deploy, a browser kept an old api.js beside a new tags.js without asking,
+    and the app never started. Every page and script has to be checked with the server on each load."""
+
+    def test_pages_and_scripts_are_checked_on_every_load(self):
+        for path in ("/", "/index.html", "/login", "/static/js/app.js", "/static/js/api.js", "/static/css/vault.css"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).headers.get("cache-control"), "no-cache")
+
+    def test_an_unchanged_script_still_answers_not_modified(self):
+        first = self.client.get("/static/js/api.js")
+        again = self.client.get("/static/js/api.js", headers={"If-None-Match": first.headers["etag"]})
+        self.assertEqual((again.status_code, again.headers.get("cache-control")), (304, "no-cache"))
+
+
 class ContentSecurityPolicyTests(AppCase):
     def test_every_response_has_the_policy(self):
         for path in ("/", "/api/settings", "/static/js/app.js", "/api/does-not-exist"):

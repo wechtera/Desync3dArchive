@@ -47,6 +47,20 @@ PREVIEWS_DIR.mkdir(parents=True, exist_ok=True)
 
 # A re-peek rewrites these in place, so a browser has to ask before reusing one.
 PREVIEW_CACHE_CONTROL = "no-cache"
+# The pages and their scripts. Scripts load as modules, and without this a browser reuses a cached one
+# for as long as it guesses, without asking. After the second 1.0.5 deploy it kept an old api.js
+# beside a new tags.js, and the one missing name stopped the whole app from starting. no-cache makes
+# it ask each time, and a file that hasn't changed still comes back as a quick 304.
+WEB_CACHE_CONTROL = "no-cache"
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    def file_response(self, *args: Any, **kwargs: Any) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = WEB_CACHE_CONTROL
+        return response
+
+
 PREVIEW_CONTENT_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 SVG_PLACEHOLDER = (
     b'<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200" viewBox="0 0 300 200">'
@@ -453,9 +467,9 @@ def create_app(manage_workers: bool = True) -> FastAPI:
     @app.get("/")
     @app.get("/index.html")
     def index() -> Response:
-        return FileResponse(app_config.web_dir() / "index.html")
+        return FileResponse(app_config.web_dir() / "index.html", headers={"Cache-Control": WEB_CACHE_CONTROL})
 
-    app.mount("/static", StaticFiles(directory=app_config.web_dir() / "static"), name="static")
+    app.mount("/static", RevalidatedStaticFiles(directory=app_config.web_dir() / "static"), name="static")
 
     @app.api_route("/{rest:path}", methods=["GET", "POST", "DELETE", "OPTIONS"])
     def fallback(request: Request) -> Response:
