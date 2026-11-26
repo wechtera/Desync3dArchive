@@ -3949,3 +3949,22 @@ button.duplicate-delete:disabled { opacity: 0.45; cursor: not-allowed; filter: g
 
 /* A library on a share that is off. Its figures are still the last scan's. */
 .library-offline { margin-left: 6px; background: var(--status-warn-bg); color: var(--status-warn-fg); }
+
+/* The app's own tooltips (tips.js). */
+.app-tip {
+  position: fixed;
+  z-index: 1200;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 8px 10px;
+  background: var(--surface-highlight);
+  color: var(--text-main);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-small);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  pointer-events: none;
+}
+/* A word or count with an explanation behind it. */
+.tip-term { border-bottom: 1px dotted var(--text-dim); cursor: help; }
+.tip-term:focus-visible { outline: 1px solid var(--accent-dim); outline-offset: 2px; }

@@ -600,6 +600,37 @@ test.describe('settings', () => {
     },
   };
 
+  test('the preview says what it is and when it ran, and explains each term on hover or focus', async ({ page }) => {
+    await mock(page, '/api/settings/libraries/2/preview', previewReport);
+    await mock(page, '/api/settings/libraries', { libraries: [{ id: 2, name: 'Lib', path: '/l', exists: true, total_models: 1, total_files: 1 }], total: 1 });
+    await page.goto('/#downloads');
+    await page.locator('#group-external').click();
+    await page.locator('#sub-btn-libraries').click();
+    const about = page.locator('#library-preview-about');
+    await expect(about).toContainText('aren\'t in the catalog yet, as of the preview on');
+    await expect(about).toContainText('Nothing is added until you approve');
+
+    const tip = page.locator('.app-tip');
+    await page.locator('#library-preview-summary .tip-term', { hasText: 'overlapping' }).hover();
+    await expect(tip).toBeVisible();
+    await expect(tip).toContainText('never added');
+    const term = await page.locator('#library-preview-summary .tip-term', { hasText: 'overlapping' }).boundingBox();
+    const bubble = await tip.boundingBox();
+    expect(bubble.y).toBeGreaterThan(term.y + term.height);
+    expect(bubble.x + bubble.width).toBeLessThanOrEqual(page.viewportSize().width);
+
+    await page.locator('#library-preview-table th .tip-term', { hasText: 'Add' }).focus();
+    await expect(tip).toContainText('skips unticked ones for good');
+    await page.keyboard.press('Escape');
+    await expect(tip).toBeHidden();
+
+    await page.locator('#btn-approve-preview').hover();
+    await expect(tip).toContainText('Unticked releases are skipped for good');
+    await page.mouse.move(0, 0);
+    await expect(tip).toBeHidden();
+    await expect(page.locator('#library-preview-table [title]')).toHaveCount(0);
+  });
+
   test('a preview lists what would be added, and an unticked release is left out', async ({ page }) => {
     await mock(page, '/api/settings/libraries/2/preview', previewReport);
     await mock(page, '/api/settings/libraries', { libraries: [{ id: 2, name: 'Lib', path: '/l', exists: true, total_models: 1, total_files: 1 }], total: 1 });

@@ -4,7 +4,7 @@
  */
 
 import { actions, registerActions } from '../actions.js';
-import { libraryFigures, parseServerTime } from '../utils.js';
+import { libraryFigures, parseServerTime, plural } from '../utils.js';
 import { html, nothing, render } from '../template.js';
 import {
   fetchExternalLibraries,
@@ -64,9 +64,9 @@ function libraryCard(lib) {
   return html`
     <section class="tool-card" data-library=${lib.id}>
       <div class="reconcile-card-action">
-        <button type="button" class="btn-pill btn-action-primary" title="Finds new folders and shows them for approval. Adds nothing."
+        <button type="button" class="btn-pill btn-action-primary" data-tip="Finds new folders in the library and shows them for approval. Adds nothing."
           @click=${() => startLibraryPass(lib, 'preview')}>Preview New Folders</button>
-        <button type="button" class="btn-pill" title="Checks known models against storage. Never adds new folders."
+        <button type="button" class="btn-pill" data-tip="Checks the models already added against the library, and records the scan time. Never adds new folders."
           @click=${() => startLibraryPass(lib, 'full')}>Full Rescan</button>
         <button type="button" class="btn-pill btn-action-cancel"
           @click=${() => handleDeleteExternalLibrary(lib.id, lib.name)}>Remove</button>
@@ -279,11 +279,36 @@ function turnPreviewPage(lib, step) {
   drawLibraryPreview(lib);
 }
 
+// What each part of the preview means, shown on hover or focus, so it reads without the README.
+const PREVIEW_TIPS = {
+  new: 'Folders that would become new models. Nothing is added until you approve.',
+  known: 'Folders already in the catalog. Nothing to do.',
+  overlaps: 'Folders inside a folder that is already a model. They are never added, so that model is not split.',
+  empty: 'Folders with no printable files. They are never added.',
+  check: 'Models grouped with low confidence. Open the release to check them.',
+  flagged: 'Models the app is unsure how to split: a name very close to another, a folder that also holds other models, '
+    + 'or one spanning far more folders than the rest. Rest the pointer on a model for its reason, or open the release '
+    + 'for What to check.',
+  add: 'Approve and Add All adds the ticked releases and skips unticked ones for good. Approve and Add Reviewed leaves '
+    + 'unticked releases waiting.',
+  release: 'Click a release to review its models before adding: split, move, rename or skip them.',
+  status: 'Reviewed: you marked it reviewed. Edited: you changed its cards but have not marked it reviewed.',
+  needsLook: 'Low-confidence models to check, folders that overlap a model, and empty folders.',
+  editAdded: 'Regroup the models already added from this release. Files on the NAS stay where they are.',
+  approveReviewed: 'Adds the releases you marked reviewed, plus unflagged models from the rest. Flagged models and '
+    + 'unticked releases wait for later.',
+  approveAll: 'Adds every proposed folder in the ticked releases, flagged or not, after one question. Unticked releases '
+    + 'are skipped for good. You can regroup later with Edit Added.',
+  resume: 'Carries on adding the folders already approved.',
+};
+
+const term = (text, tip) => html`<span class="tip-term" tabindex="0" data-tip=${tip}>${text}</span>`;
+
 function drawLibraryPreview(lib) {
   const container = document.getElementById(`library-preview-${lib.id}`);
   const state = previews[lib.id];
   if (!container || !state) return;
-  const { report, waiting, approved } = state;
+  const { report, waiting, approved, previewedAt } = state;
   if (!report && !approved) {
     render(nothing, container);
     return;
@@ -297,17 +322,26 @@ function drawLibraryPreview(lib) {
   render(html`
     <section class="library-preview-card">
       <h2 class="settings-panel-title">Preview for ${lib.name}</h2>
+      <p class="font-sm" id="library-preview-about">
+        Folders in this library that aren't in the catalog yet${previewedAt ? `, as of the preview on ${parseServerTime(previewedAt)?.toLocaleString() || previewedAt}` : ''}.
+        Nothing is added until you approve, and the library's files are never changed. Preview New Folders looks again.
+      </p>
       ${report ? html`
         <p class="text-dim font-sm" id="library-preview-summary">
-          ${report.totals.new} new, ${report.totals.known} already known, ${report.totals.overlaps} overlapping,
-          ${report.totals.empty} empty, ${report.totals.low_confidence} to check.
+          ${term(`${report.totals.new} new`, PREVIEW_TIPS.new)}, ${term(`${report.totals.known} already known`, PREVIEW_TIPS.known)},
+          ${term(`${report.totals.overlaps} overlapping`, PREVIEW_TIPS.overlaps)}, ${term(`${report.totals.empty} empty`, PREVIEW_TIPS.empty)},
+          ${term(`${report.totals.low_confidence} to check`, PREVIEW_TIPS.check)}.
           Overlapping and empty folders are never added.
         </p>
         <p class="text-dim font-sm">
-          ${flagged} models flagged. Most suspicious releases come first. Open any release to change its cards.
+          ${term(`${flagged} models flagged`, PREVIEW_TIPS.flagged)}. Most suspicious releases come first. Open any release to change its cards.
         </p>
         <table class="table-compact" id="library-preview-table">
-          <thead><tr><th style="width: 60px;">Add</th><th>Release</th><th>New</th><th>Known</th><th>Flagged</th><th>Status</th><th>Needs a look</th></tr></thead>
+          <thead><tr>
+            <th style="width: 60px;">${term('Add', PREVIEW_TIPS.add)}</th><th>${term('Release', PREVIEW_TIPS.release)}</th>
+            <th>${term('New', PREVIEW_TIPS.new)}</th><th>${term('Known', PREVIEW_TIPS.known)}</th><th>${term('Flagged', PREVIEW_TIPS.flagged)}</th>
+            <th>${term('Status', PREVIEW_TIPS.status)}</th><th>${term('Needs a look', PREVIEW_TIPS.needsLook)}</th>
+          </tr></thead>
           <tbody>
             ${shown.map(r => html`
               <tr class=${flagsIn(r) ? 'preview-row-flagged' : ''}>
@@ -315,13 +349,14 @@ function drawLibraryPreview(lib) {
                   .checked=${!state.held.has(r.name)} @change=${(event) => toggleRelease(state, r.name, event.target.checked)}>` : nothing}</td>
                 <td>
                   ${r.new.length ? html`<button type="button" class="link-btn preview-release-open" data-release=${r.name} @click=${() => openReview(lib, r.name)}>${r.name}</button>` : r.name}
-                  ${r.added || r.known ? html`<button type="button" class="btn-pill font-xs preview-edit-added" @click=${() => openAddedReview(lib, r.name)}>Edit Added</button>` : nothing}
+                  ${r.added || r.known ? html`<button type="button" class="btn-pill font-xs preview-edit-added" data-tip=${PREVIEW_TIPS.editAdded} @click=${() => openAddedReview(lib, r.name)}>Edit Added</button>` : nothing}
                   ${r.new.length ? html`
                     <details class="preview-models">
-                      <summary>${r.new.length} models</summary>
+                      <summary>${plural(r.new.length, 'model')}</summary>
                       ${r.new.map(m => html`
                         <button type="button" class=${`preview-model ${(m.flags || []).length ? 'preview-model-flagged' : ''}`}
-                          title=${(m.flags || []).join('. ')} @click=${() => openReview(lib, r.name, m.rel_path)}>${m.name || m.rel_path}</button>
+                          data-tip=${(m.flags || []).length ? `Flagged: ${m.flags.join('. ')}. Click to review it.` : 'Click to review it.'}
+                          @click=${() => openReview(lib, r.name, m.rel_path)}>${m.name || m.rel_path}</button>
                       `)}
                     </details>
                   ` : nothing}
@@ -354,9 +389,9 @@ function drawLibraryPreview(lib) {
         </p>
       ` : nothing}
       <div class="flex gap-2 mt-2">
-        ${report?.totals.ready ? html`<button type="button" class="btn-pill btn-action-primary" id="btn-approve-ready" @click=${() => approveReviewed(lib)}>Approve and Add Reviewed</button>` : nothing}
-        ${waiting ? html`<button type="button" class="btn-pill" id="btn-approve-preview" @click=${() => approveAndAdd(lib)}>Approve and Add All ${waiting} Folders</button>` : nothing}
-        ${approved ? html`<button type="button" class="btn-pill" @click=${() => startLibraryPass(lib, 'add')}>Resume Adding ${approved} Folders</button>` : nothing}
+        ${report?.totals.ready ? html`<button type="button" class="btn-pill btn-action-primary" id="btn-approve-ready" data-tip=${PREVIEW_TIPS.approveReviewed} @click=${() => approveReviewed(lib)}>Approve and Add Reviewed</button>` : nothing}
+        ${waiting ? html`<button type="button" class="btn-pill" id="btn-approve-preview" data-tip=${PREVIEW_TIPS.approveAll} @click=${() => approveAndAdd(lib)}>Approve and Add All ${waiting} Folders</button>` : nothing}
+        ${approved ? html`<button type="button" class="btn-pill" data-tip=${PREVIEW_TIPS.resume} @click=${() => startLibraryPass(lib, 'add')}>Resume Adding ${approved} Folders</button>` : nothing}
       </div>
     </section>
   `, container);
@@ -369,7 +404,7 @@ async function loadLibraryPreview(lib) {
   const earlier = previews[lib.id];
   // Ticks live here, because a release on another page has no checkbox to read.
   previews[lib.id] = {
-    report: data.report, waiting: candidates.proposed || 0, approved: candidates.approved || 0,
+    report: data.report, waiting: candidates.proposed || 0, approved: candidates.approved || 0, previewedAt: data.finished_at,
     page: earlier?.page || 1, held: earlier?.held || new Set(),
   };
   drawLibraryPreview(lib);

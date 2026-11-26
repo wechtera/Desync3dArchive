@@ -5,6 +5,7 @@ import { showIssueCount } from './views/download_issues.js';
 import { showQueueState } from './views/queue_state.js';
 import { actions, bindActions, registerActions } from './actions.js';
 import { attachTagSuggestions } from './tag_suggest.js';
+import './tips.js';
 import {
   fetchMetrics,
   fetchStorageStatus,
