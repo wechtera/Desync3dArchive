@@ -77,13 +77,15 @@ The server does not start by itself after a reboot, so run `start`. Stop the dev
 
 For any other production command, use `scripts/production.sh`, for example `scripts/production.sh python -m desync_archival.dbtool status`.
 
+**After a deploy,** a normal reload in each browser picks up the new version, because pages and scripts are checked with the server on every load. Versions before 1.0.5 sent them without that rule, so the first reload after upgrading from one needs **Empty Cache and Hard Reload** once: in Chrome, open DevTools, then right-click the reload button. Otherwise the browser can keep an old script beside new ones, and the app shows only empty figures.
+
 Before anything changes, the app asks in a window whose buttons say what they do, such as **Clear 2 jobs**. Escape or a click outside answers no. A question about deleting or resetting starts on **Cancel**, so Enter alone changes nothing. Results show in the bottom corner and fade. Errors stay until closed.
 
 ### Linked libraries
 
 Linked libraries such as Loot Studios are read in place and never changed. In **Manage / Retrieve / Reconcile Assets > Linked Libraries**:
 
-- **Preview New Folders** shows what would be added, and adds nothing. Run it after adding a folder to the library.
+- **Preview New Folders** shows what would be added, and adds nothing. Run it after adding a folder to the library. The preview says when it ran, and each count, column heading and button explains itself when you rest the pointer on it or Tab to it.
 - **Review** by clicking a release or model. It opens on **What to check**, which says what's wrong with each flagged card and what to do. Clicking one jumps to it, with its rows in blue and the row causing the concern in red. The tree shows which card owns each folder or file. Tick rows, then use **New Card** or **Move to Card**, and rename or skip cards. Your cards are saved separately, so a new preview keeps them, and only something new reopens the release.
 - **Approve and Add Reviewed** adds releases you marked reviewed, plus unflagged models from the rest. Flagged models and unticked releases stay proposed for later, and added models leave the review screen.
 - **Approve and Add All** adds everything still proposed. An unticked release is skipped for good.
@@ -102,6 +104,12 @@ When upgrading to 1.0.1, repair the model levels once. The first command only re
 ```bash
 scripts/production.sh python -m desync_archival.dbtool repair-models
 scripts/production.sh python -m desync_archival.dbtool repair-models --apply --confirm-production
+```
+
+When upgrading to 1.0.5, migrate to schema 19 with the app stopped. It backs up first, and adds the table that remembers merged tag spellings, starting it from the merges and renames already in the audit log:
+
+```bash
+scripts/production.sh python -m desync_archival.dbtool migrate --confirm-production
 ```
 
 **Archive Review**, beside **Linked Libraries**, works the same way for peeked archives. **View Library > Models** browses models, with search across models, model groups and artifacts.

@@ -107,6 +107,15 @@ class KilledAppTests(TempDb):
         return body
 
     def test_kill_mid_job_then_restart_recovers(self):
+        # Held, so no worker claims a job that recovery has just made pending before the checks below
+        # read it. A claim there is the queue working, and it made this test fail now and then.
+        conn = sqlite3.connect(self.db)
+        conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES ('circuit_breaker_tripped', '1')"
+            " ON CONFLICT(key) DO UPDATE SET value = excluded.value"
+        )
+        conn.commit()
+        conn.close()
         process, _, _ = self.start()
         conn = sqlite3.connect(self.db)
         conn.execute("UPDATE pipeline_tasks SET status = 'running'")
